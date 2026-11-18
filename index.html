@@ -42,8 +42,24 @@
 (() => {
   const screen = document.getElementById('fleet-screen');
   const status = document.getElementById('fleet-status');
-  const cars = [];
-  const reminders = [];
+  const storageKey = 'fleet-dashboard-v1';
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(storageKey));
+  } catch {
+    saved = null;
+  }
+  const cars = saved?.cars || [];
+  const reminders = saved?.reminders || [];
+
+  function save(message) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({cars, reminders}));
+      return message;
+    } catch {
+      return message + ' Browser storage is unavailable. Changes will clear on refresh.';
+    }
+  }
   const categories = ['MOT', 'Vehicle tax', 'Insurance', 'Service', 'Oil change', 'Tyre check', 'Parking notice', 'Speeding notice', 'Custom reminder'];
   const text = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
   const dateLabel = value => new Date(value + 'T12:00:00').toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' });
@@ -80,7 +96,7 @@
         ${item && !item.done ? `<button type="button" data-action="done" data-index="${index}">Mark done</button>` : ''}
       </form>`);
   }
-  function dashboard(message = '') {
+  function dashboard(message = '', focus = true) {
     const groups = { Overdue: [], 'Coming up': [], Later: [], Completed: [] };
     const today = dayNumber(new Date());
     reminders.map((item, index) => ({item, index})).sort((a, b) => a.item.due.localeCompare(b.item.due)).forEach(({item, index}) => {
@@ -91,7 +107,7 @@
     show(`<h1 tabindex="-1">Your dashboard</h1>
       <div class="cars"><div>${cars.map(car => `<span class="plate">${text(car.reg)}</span>`).join(' ')}</div><button data-action="car">+ Add car</button></div>
       ${reminders.length ? Object.entries(groups).filter(([, rows]) => rows.length).map(([label, rows]) => `<div class="groups"><h2>${label}</h2>${rows.join('')}</div>`).join('') : '<p>Add your first reminder to see what’s due.</p>'}
-      <button class="primary" data-action="reminder">+ Add reminder</button>`);
+      <button class="primary" data-action="reminder">+ Add reminder</button>`, focus);
     status.textContent = message;
   }
   screen.addEventListener('change', event => {
@@ -110,7 +126,10 @@
       case 'car': addCar(); break;
       case 'reminder': reminderForm(0); break;
       case 'edit': reminderForm(reminders[index].car, index); break;
-      case 'done': reminders[index].done = true; dashboard('Reminder completed.'); break;
+      case 'done':
+        reminders[index].done = true;
+        dashboard(save('Reminder completed.'));
+        break;
     }
   });
   screen.addEventListener('submit', event => {
@@ -127,7 +146,9 @@
         return;
       }
       cars.push({reg, nickname:values.get('nickname').trim()});
+      const message = save('Car added.');
       reminderForm(cars.length - 1);
+      status.textContent = message;
       return;
     }
     const index = Number(form.dataset.index);
@@ -135,8 +156,9 @@
     const item = {car:Number(values.get('car')), category, title:category === 'Custom reminder' ? values.get('title').trim() : '', due:values.get('due'), lead:values.get('lead'), done:reminders[index]?.done || false};
     if (index < 0) reminders.push(item);
     else reminders[index] = item;
-    dashboard('Reminder saved.');
+    dashboard(save('Reminder saved.'));
   });
-  addCar(false);
+  if (cars.length) dashboard('', false);
+  else addCar(false);
 })();
 </script>
