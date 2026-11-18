@@ -40,6 +40,8 @@
 #fleet-preview #fleet-status { margin:10px 0 0; font-size:14px; }
 #fleet-preview #fleet-status:empty { display:none; }
 #fleet-preview .error { color:#8e2025; margin:0; }
+#fleet-preview .fleet-actions { display:grid; gap:8px; }
+#fleet-preview .notice-photo { display:block; max-width:100%; max-height:240px; object-fit:contain; }
 </style>
 <script>
 (() => {
@@ -54,6 +56,12 @@
   }
   const cars = saved?.cars || [];
   const reminders = saved?.reminders || [];
+  let photoUrl = '';
+  const demoDate = offset => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+  };
 
   function save(message) {
     try {
@@ -78,6 +86,10 @@
   const dateLabel = value => new Date(value + 'T12:00:00').toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' });
   const dayNumber = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
   function show(markup, focus = true) {
+    if (photoUrl) {
+      URL.revokeObjectURL(photoUrl);
+      photoUrl = '';
+    }
     status.textContent = '';
     screen.innerHTML = markup;
     if (focus) screen.querySelector('h1').focus({preventScroll:true});
@@ -85,14 +97,26 @@
   function addCar(focus = true) {
     show(`
       ${cars.length ? '<button class="back" data-action="dashboard">← Dashboard</button>' : ''}
-      <h1 tabindex="-1">Add your car</h1>
-      <p>Start with the registration number.</p>
+      <h1 tabindex="-1">${cars.length ? 'Add a car' : 'Set up Fleet'}</h1>
+      <p>${cars.length ? 'Enter the registration to see its sample MOT reminder.' : 'See how Fleet sets up a reminder for you. Use sample details in this preview.'}</p>
       <form data-form="car">
         <label>Registration number<input name="reg" placeholder="AB12 CDE" maxlength="12" autocomplete="off" autocapitalize="characters" required></label>
-        <label>Nickname (optional)<input name="nickname" placeholder="My Golf" maxlength="32"></label>
+        ${cars.length ? '' : `
+          <label>Full name<input name="name" autocomplete="name" maxlength="80" required></label>
+          <label>Mobile number<input name="phone" type="tel" autocomplete="tel" minlength="10" maxlength="20" required></label>`}
         <p class="error" role="alert" hidden></p>
-        <button class="primary">Continue</button>
+        <button class="primary">${cars.length ? 'Add car' : 'Set up reminders'}</button>
       </form>`, focus);
+  }
+  function scanNotice() {
+    show(`
+      <button class="back" data-action="dashboard">← Dashboard</button>
+      <h1 tabindex="-1">Scan a notice</h1>
+      <p>Take a photo or choose one to review alongside the notice details. Try the sample to see how automatic recognition would work.</p>
+      <form>
+        <label>Take or choose a photo<input type="file" name="noticePhoto" accept="image/*" capture="environment"></label>
+        <button class="primary" type="button" data-action="sample">Try a sample parking ticket</button>
+      </form>`);
   }
   function chooseReminder(carIndex) {
     show(`
@@ -103,12 +127,16 @@
         <button class="row" data-action="pick" data-car="${carIndex}" data-category="${category}"><span>${category}</span></button>
       `).join('')}</div>`);
   }
-  function reminderForm(carIndex, category, index = -1) {
-    const item = reminders[index];
+  function reminderForm(carIndex, category, index = -1, capture = null) {
+    const item = reminders[index] || capture?.item;
+    const editing = index >= 0;
     const flow = flows[category];
     show(`
-      <button class="back" ${item ? 'data-action="dashboard">← Dashboard' : `data-action="reminder" data-car="${carIndex}">← Reminder types`}</button>
-      <h1 tabindex="-1">${category}</h1>
+      <button class="back" ${editing ? 'data-action="dashboard">← Dashboard' : `data-action="reminder" data-car="${carIndex}">← Reminder types`}</button>
+      <h1 tabindex="-1">${capture ? 'Review ' + category.toLowerCase() : category}</h1>
+      ${capture?.item ? '<p>Sample ticket detected. Check the details before saving.</p>' : ''}
+      ${capture?.image ? '<p>Check the photo and enter the details shown on the notice.</p><img class="notice-photo" alt="Photo of your notice">' : ''}
+      ${item?.source === 'demo-mot' ? '<p>Sample MOT reminder added automatically.</p>' : ''}
       ${flow.action ? '<p>Use the deadline on the notice you received.</p>' : ''}
       <form data-form="reminder" data-index="${index}" data-category="${category}">
         ${cars.length > 1 ? `<label>Car<select name="car">${cars.map((car, i) => `<option value="${i}" ${i === carIndex ? 'selected' : ''}>${text(car.nickname ? car.nickname + ' · ' + car.reg : car.reg)}</option>`).join('')}</select></label>` : `<input type="hidden" name="car" value="${carIndex}"><div><span class="plate">${text(cars[carIndex].reg)}</span></div>`}
@@ -117,9 +145,13 @@
         <label>${flow.date}<input type="date" name="due" required value="${text(item?.due || '')}"></label>
         <label>Remind me<select name="lead">${['On the due date', '1 day before', '7 days before', '14 days before'].map(lead => `<option ${(item?.lead || (flow.action ? '1 day before' : '7 days before')) === lead ? 'selected' : ''}>${lead}</option>`).join('')}</select></label>
         ${flow.field ? `<label>${flow.field} (optional)<input name="detail" maxlength="80" value="${text(item?.detail || '')}"></label>` : ''}
-        <button class="primary">${item ? 'Save changes' : 'Save reminder'}</button>
-        ${item && !item.done ? `<button type="button" data-action="done" data-index="${index}">${flow.done}</button>` : ''}
+        <button class="primary">${editing ? 'Save changes' : 'Save reminder'}</button>
+        ${editing && !item.done ? `<button type="button" data-action="done" data-index="${index}">${flow.done}</button>` : ''}
       </form>`);
+    if (capture?.image) {
+      photoUrl = URL.createObjectURL(capture.image);
+      screen.querySelector('.notice-photo').src = photoUrl;
+    }
   }
   function dashboard(message = '', focus = true) {
     const groups = { Overdue: [], 'Coming up': [], Later: [], Completed: [] };
@@ -127,20 +159,30 @@
     reminders.map((item, index) => ({item, index})).sort((a, b) => a.item.due.localeCompare(b.item.due)).forEach(({item, index}) => {
       const days = dayNumber(new Date(item.due + 'T12:00:00')) - today;
       const group = item.done ? 'Completed' : days < 0 ? 'Overdue' : days <= 30 ? 'Coming up' : 'Later';
-      groups[group].push(`<button class="row" data-action="edit" data-index="${index}"><span>${text(item.title || (item.nextAction ? item.category + ' · ' + item.nextAction : item.category))}</span><small>${text(cars[item.car].nickname || cars[item.car].reg)} · ${dateLabel(item.due)}</small></button>`);
+      groups[group].push(`<button class="row" data-action="edit" data-index="${index}"><span>${text(item.title || (item.nextAction ? item.category + ' · ' + item.nextAction : item.category))}</span><small>${text(cars[item.car].nickname || cars[item.car].reg)} · ${dateLabel(item.due)}${item.source === 'demo-mot' ? ' · Sample' : ''}</small></button>`);
     });
+    const unpaid = reminders.filter(item => item.category === 'Parking notice' && item.nextAction === 'Pay' && !item.done).length;
     show(`<h1 tabindex="-1">Your dashboard</h1>
       <div class="cars"><div>${cars.map(car => `<span class="plate">${text(car.reg)}</span>`).join(' ')}</div><button data-action="car">+ Add car</button></div>
+      ${unpaid ? `<p><strong>${unpaid} parking ${unpaid === 1 ? 'ticket' : 'tickets'} to pay</strong></p>` : ''}
       ${reminders.length ? Object.entries(groups).filter(([, rows]) => rows.length).map(([label, rows]) => `<div class="groups" data-group="${label}"><h2>${label}</h2>${rows.join('')}</div>`).join('') : '<p>Add your first reminder to see what’s due.</p>'}
-      <button class="primary" data-action="reminder">+ Add reminder</button>`, focus);
+      <div class="fleet-actions"><button class="primary" data-action="scan">Scan a notice</button><button data-action="reminder">+ Add reminder</button></div>`, focus);
     status.textContent = message;
   }
+  screen.addEventListener('change', event => {
+    if (event.target.name !== 'noticePhoto' || !event.target.files.length) return;
+    reminderForm(0, 'Parking notice', -1, {image:event.target.files[0]});
+  });
   screen.addEventListener('click', event => {
     const button = event.target.closest('[data-action]');
     if (!button) return;
     const index = Number(button.dataset.index);
     switch (button.dataset.action) {
       case 'dashboard': dashboard(); break;
+      case 'scan': scanNotice(); break;
+      case 'sample':
+        reminderForm(0, 'Parking notice', -1, {item:{due:demoDate(14), detail:'DEMO1234', nextAction:'Pay', lead:'1 day before'}});
+        break;
       case 'car': addCar(); break;
       case 'reminder': chooseReminder(Number(button.dataset.car || 0)); break;
       case 'pick': reminderForm(Number(button.dataset.car), button.dataset.category); break;
@@ -164,10 +206,9 @@
         error.hidden = false;
         return;
       }
-      cars.push({reg, nickname:values.get('nickname').trim()});
-      const message = save('Car added.');
-      chooseReminder(cars.length - 1);
-      status.textContent = message;
+      cars.push({reg, nickname:''});
+      reminders.push({car:cars.length - 1, category:'MOT', due:demoDate(28), lead:'14 days before', source:'demo-mot', done:false});
+      dashboard(save('Sample MOT reminder added automatically.'));
       return;
     }
     const index = Number(form.dataset.index);
@@ -179,6 +220,7 @@
       lead: values.get('lead'),
       detail: (values.get('detail') || '').trim(),
       nextAction: values.get('nextAction') || '',
+      source: reminders[index]?.source || '',
       done: reminders[index]?.done || false
     };
     if (index < 0) reminders.push(item);
