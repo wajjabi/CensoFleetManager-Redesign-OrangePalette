@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet · Mobile prototype</title>
+<style>body { margin: 0; background: #e7eee6; } .fleet-logo::before { content: "F"; font-weight: 750; }</style>
+<div class="viz-dotted-background" id="fleet-preview">
+  <main class="fleet-phone" aria-label="Fleet mobile prototype">
+    <header><span class="fleet-logo" aria-hidden="true"><i data-lucide="car-front"></i></span><strong>Fleet</strong></header>
+    <section id="fleet-screen"></section>
+    <p id="fleet-status" role="status"></p>
+  </main>
+</div>
+<style>
+#fleet-preview { padding: clamp(0px, 3vw, 24px); font-family: system-ui, sans-serif; }
+#fleet-preview .fleet-phone { color-scheme: light; box-sizing: border-box; max-width: 412px; min-height: 480px; margin: auto; padding: 22px; background: #f5f7f2; color: #182820; border: 1px solid #dce4db; border-radius: 25px; }
+#fleet-preview header { display:flex; align-items:center; gap:10px; padding-bottom:18px; border-bottom:1px solid #dce4db; font-size:23px; letter-spacing:-.045em; }
+#fleet-preview .fleet-logo { display:grid; place-items:center; width:38px; height:38px; border-radius:12px; background:#204c39; color:#fff; }
+#fleet-preview section { padding-top:20px; }
+#fleet-preview h1 { font-size:clamp(25px, 5vw, 34px); line-height:1.1; letter-spacing:-.05em; margin:0 0 10px; }
+#fleet-preview h2 { font-size:16px; margin:0 0 8px; }
+#fleet-preview p, #fleet-preview small { color:#4a6054; margin:0 0 12px; overflow-wrap:anywhere; }
+#fleet-preview form, #fleet-preview label { display:grid; gap:7px; }
+#fleet-preview form { gap:15px; margin-top:19px; }
+#fleet-preview label { font-weight:600; font-size:14px; }
+#fleet-preview input, #fleet-preview select, #fleet-preview button { box-sizing:border-box; max-width:100%; min-width:0; min-height:44px; border-radius:10px; font:inherit; }
+#fleet-preview input, #fleet-preview select { width:100%; padding:9px 11px; border:1px solid #aebfb1; background:#fff; color:#182820; font-size:16px; }
+#fleet-preview button { padding:9px 12px; border:1px solid #aebfb1; background:#fff; color:#204c39; font-weight:650; }
+#fleet-preview button.primary { width:100%; border-color:#204c39; background:#204c39; color:#fff; }
+#fleet-preview .plate { display:inline-block; background:#f6df83; color:#29240e; padding:4px 9px; border-radius:5px; font:700 14px ui-monospace, monospace; overflow-wrap:anywhere; }
+#fleet-preview .cars, #fleet-preview .row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:9px; }
+#fleet-preview .cars { margin:14px 0; }
+#fleet-preview .groups { margin:12px 0 18px; }
+#fleet-preview .row { width:100%; text-align:left; margin:0 0 6px; color:#182820; }
+#fleet-preview .row span, #fleet-preview .row small { overflow-wrap:anywhere; }
+#fleet-preview .row small { margin:0; }
+#fleet-preview .back { margin-bottom:14px; }
+#fleet-preview #fleet-status { margin:10px 0 0; font-size:14px; }
+#fleet-preview .error { color:#a12825; margin:0; }
+</style>
+<script>
+(() => {
+  const screen = document.getElementById('fleet-screen');
+  const status = document.getElementById('fleet-status');
+  const cars = [];
+  const reminders = [];
+  const categories = ['MOT', 'Vehicle tax', 'Insurance', 'Service', 'Oil change', 'Tyre check', 'Parking notice', 'Speeding notice', 'Custom reminder'];
+  const text = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
+  const dateLabel = value => new Date(value + 'T12:00:00').toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' });
+  const dayNumber = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  function show(markup, focus = true) {
+    status.textContent = '';
+    screen.innerHTML = markup;
+    if (focus) screen.querySelector('h1').focus({preventScroll:true});
+  }
+  function addCar(focus = true) {
+    show(`
+      ${cars.length ? '<button class="back" data-action="dashboard">← Dashboard</button>' : ''}
+      <h1 tabindex="-1">Add your car</h1>
+      <p>Start with the registration number.</p>
+      <form data-form="car">
+        <label>Registration number<input name="reg" placeholder="AB12 CDE" maxlength="12" autocomplete="off" autocapitalize="characters" required></label>
+        <label>Nickname (optional)<input name="nickname" placeholder="My Golf" maxlength="32"></label>
+        <p class="error" role="alert" hidden></p>
+        <button class="primary">Continue</button>
+      </form>`, focus);
+  }
+  function reminderForm(carIndex, index = -1) {
+    const item = reminders[index];
+    show(`
+      <button class="back" data-action="dashboard">← Dashboard</button>
+      <h1 tabindex="-1">${item ? 'Edit reminder' : 'Set a reminder'}</h1>
+      <form data-form="reminder" data-index="${index}">
+        ${cars.length > 1 ? `<label>Car<select name="car">${cars.map((car, i) => `<option value="${i}" ${i === carIndex ? 'selected' : ''}>${text(car.nickname || car.reg)}</option>`).join('')}</select></label>` : `<input type="hidden" name="car" value="${carIndex}"><div><span class="plate">${text(cars[carIndex].reg)}</span></div>`}
+        <label>What’s due?<select name="category">${categories.map(category => `<option ${item?.category === category ? 'selected' : ''}>${category}</option>`).join('')}</select></label>
+        <label id="fleet-custom" ${item?.category === 'Custom reminder' ? '' : 'style="display:none"'}>Reminder name<input name="title" maxlength="48" value="${text(item?.title || '')}" ${item?.category === 'Custom reminder' ? 'required' : ''}></label>
+        <label>Due date<input type="date" name="due" required value="${text(item?.due || '')}"></label>
+        <label>Remind me<select name="lead">${['On the due date', '1 day before', '7 days before', '14 days before'].map(lead => `<option ${(item?.lead || '7 days before') === lead ? 'selected' : ''}>${lead}</option>`).join('')}</select></label>
+        <button class="primary">${item ? 'Save changes' : 'Save reminder'}</button>
+        ${item && !item.done ? `<button type="button" data-action="done" data-index="${index}">Mark done</button>` : ''}
+      </form>`);
+  }
+  function dashboard(message = '') {
+    const groups = { Overdue: [], 'Coming up': [], Later: [], Completed: [] };
+    const today = dayNumber(new Date());
+    reminders.map((item, index) => ({item, index})).sort((a, b) => a.item.due.localeCompare(b.item.due)).forEach(({item, index}) => {
+      const days = dayNumber(new Date(item.due + 'T12:00:00')) - today;
+      const group = item.done ? 'Completed' : days < 0 ? 'Overdue' : days <= 30 ? 'Coming up' : 'Later';
+      groups[group].push(`<button class="row" data-action="edit" data-index="${index}"><span>${text(item.title || item.category)}</span><small>${text(cars[item.car].nickname || cars[item.car].reg)} · ${dateLabel(item.due)}</small></button>`);
+    });
+    show(`<h1 tabindex="-1">Your dashboard</h1>
+      <div class="cars"><div>${cars.map(car => `<span class="plate">${text(car.reg)}</span>`).join(' ')}</div><button data-action="car">+ Add car</button></div>
+      ${reminders.length ? Object.entries(groups).filter(([, rows]) => rows.length).map(([label, rows]) => `<div class="groups"><h2>${label}</h2>${rows.join('')}</div>`).join('') : '<p>Add your first reminder to see what’s due.</p>'}
+      <button class="primary" data-action="reminder">+ Add reminder</button>`);
+    status.textContent = message;
+  }
+  screen.addEventListener('change', event => {
+    if (event.target.name !== 'category') return;
+    const field = screen.querySelector('#fleet-custom');
+    const custom = event.target.value === 'Custom reminder';
+    field.style.display = custom ? '' : 'none';
+    field.querySelector('input').required = custom;
+  });
+  screen.addEventListener('click', event => {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const index = Number(button.dataset.index);
+    switch (button.dataset.action) {
+      case 'dashboard': dashboard(); break;
+      case 'car': addCar(); break;
+      case 'reminder': reminderForm(0); break;
+      case 'edit': reminderForm(reminders[index].car, index); break;
+      case 'done': reminders[index].done = true; dashboard('Reminder completed.'); break;
+    }
+  });
+  screen.addEventListener('submit', event => {
+    event.preventDefault();
+    const form = event.target;
+    const values = new FormData(form);
+    if (form.dataset.form === 'car') {
+      const reg = values.get('reg').trim().toUpperCase().replace(/ +/g, ' ');
+      const compact = reg.replace(/ /g, '');
+      const error = form.querySelector('.error');
+      if (!/^[A-Z0-9]{1,8}$/.test(compact) || cars.some(car => car.reg.replace(/ /g, '') === compact)) {
+        error.textContent = cars.some(car => car.reg.replace(/ /g, '') === compact) ? 'This car is already on your dashboard.' : 'Enter a registration using up to eight letters or numbers.';
+        error.hidden = false;
+        return;
+      }
+      cars.push({reg, nickname:values.get('nickname').trim()});
+      reminderForm(cars.length - 1);
+      return;
+    }
+    const index = Number(form.dataset.index);
+    const category = values.get('category');
+    const item = {car:Number(values.get('car')), category, title:category === 'Custom reminder' ? values.get('title').trim() : '', due:values.get('due'), lead:values.get('lead'), done:reminders[index]?.done || false};
+    if (index < 0) reminders.push(item);
+    else reminders[index] = item;
+    dashboard('Reminder saved.');
+  });
+  addCar(false);
+})();
+</script>
