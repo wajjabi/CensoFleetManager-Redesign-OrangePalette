@@ -137,10 +137,11 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs, ope
       </div>
 
       {groups.filter(group => group.id !== 'other' || items.some(item => categoryOf(item.category).group === 'other')).map(group => {
-        const groupItems = items.filter(item => categoryOf(item.category).group === group.id);
+        // Tyre changes live in the Tyres section.
+        const groupItems = items.filter(item => categoryOf(item.category).group === group.id && item.category !== 'Tyre change');
         const missing = group.id === 'fines'
           ? categories.filter(category => category.group === 'fines')
-          : categories.filter(category => category.group === group.id && !category.custom && !tracked.has(category.id));
+          : categories.filter(category => category.group === group.id && !category.custom && !tracked.has(category.id) && category.id !== 'Tyre change');
         const handled = group.id === 'fines' ? finesDone : [];
         const handledTotal = handled.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
         return (
