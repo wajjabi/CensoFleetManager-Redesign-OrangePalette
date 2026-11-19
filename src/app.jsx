@@ -7,6 +7,7 @@ import {CarPage, Documents, ItemEditor, ItemRow, activeItems, blankItem, today} 
 import {Setup, SetupCard} from '@/setup';
 import {estimateTyreChange} from '@/lib/tyres';
 import {StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
+import {prototypeAuth, sendCode, verifyCode} from '@/lib/auth';
 import {categoryOf, isNotice} from '@/lib/categories';
 import {deleteFile, saveFile} from '@/lib/files';
 import {
@@ -60,15 +61,36 @@ export function App() {
 
   // Accounts
   const accountExists = phone => Boolean(store.accounts[normalisePhone(phone)]);
+  const sendTo = async phone => {
+    try {
+      await sendCode(normalisePhone(phone));
+      return '';
+    } catch (problem) {
+      return problem.message;
+    }
+  };
+  const codeStep = {
+    key: 'code',
+    kind: 'code',
+    question: 'Enter the code',
+    validate: async (value, {phone}) => {
+      if (value.length !== 6) return 'Enter the 6-digit code.';
+      const result = await verifyCode(normalisePhone(phone), value);
+      return result.ok ? '' : result.error;
+    },
+    resend: ({phone}) => sendCode(normalisePhone(phone)),
+    footnote: prototypeAuth ? 'Prototype · use code 123456' : undefined,
+  };
   const signupSteps = [
     nameStep,
     {
       key: 'phone',
       question: 'What’s your mobile number?',
       validate: value => !isUkMobile(value) ? 'Enter a UK mobile number, like 07700 900123.'
-        : accountExists(value) ? 'There’s already an account with this number. Go back and log in.' : '',
+        : accountExists(value) ? 'There’s already an account with this number. Go back and log in.' : sendTo(value),
       input: phoneInput,
     },
+    codeStep,
     {
       key: 'reg',
       plate: true,
@@ -77,13 +99,16 @@ export function App() {
       input: regInput,
     },
   ];
-  const loginSteps = [{
-    key: 'phone',
-    question: 'Welcome back. What’s your mobile number?',
-    validate: value => !isUkMobile(value) ? 'Enter a UK mobile number, like 07700 900123.'
-      : accountExists(value) ? '' : 'No account uses this number. Check it, or create an account.',
-    input: phoneInput,
-  }];
+  const loginSteps = [
+    {
+      key: 'phone',
+      question: 'Welcome back. What’s your mobile number?',
+      validate: value => !isUkMobile(value) ? 'Enter a UK mobile number, like 07700 900123.'
+        : accountExists(value) ? sendTo(value) : 'No account uses this number. Check it, or create an account.',
+      input: phoneInput,
+    },
+    codeStep,
+  ];
   const vehicleSteps = [{
     key: 'reg',
     plate: true,
@@ -227,7 +252,7 @@ export function App() {
   let screen;
   if (!account || page === 'welcome') {
     screen = page === 'signup' ? <StepFlow key="signup" steps={signupSteps} onComplete={signup} onExit={() => go('welcome')} finishLabel="Create account" footnote="Prototype · Your details stay on this device." />
-      : page === 'login' ? <StepFlow key="login" steps={loginSteps} onComplete={login} onExit={() => go('welcome')} finishLabel="Log in" footnote="Prototype · No code is sent. Accounts live on this device." />
+      : page === 'login' ? <StepFlow key="login" steps={loginSteps} onComplete={login} onExit={() => go('welcome')} finishLabel="Log in" footnote="Prototype · Accounts live on this device." />
         : <Welcome key="welcome" onSignup={() => go('signup')} onLogin={() => go('login')} />;
   } else if (page === 'setup' && account.cars[carIndex]) {
     screen = <Setup key={`${carIndex}-${setupOnly}`} account={account} carIndex={carIndex} only={setupOnly} onAnswer={answerSetup} onSkip={skipSetup} onUpload={uploadSetupDoc} onExit={exitSetup} />;
