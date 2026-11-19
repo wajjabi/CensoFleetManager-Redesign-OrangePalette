@@ -16,6 +16,8 @@ export function authRoutes({db, config, services, log}) {
   const sendLimiter = createLimiter({windowMs, max: perPhone});
   const verifyLimiter = createLimiter({windowMs, max: perPhone * 2});
 
+  const isReviewPhone = phone => Boolean(config.review) && phone === config.review.phone;
+
   const limit = (limiter, key) => {
     const {allowed, retryAfter} = limiter.hit(key);
     if (!allowed) throw new HttpError(429, 'too_many_requests', {retryAfter});
@@ -25,7 +27,9 @@ export function authRoutes({db, config, services, log}) {
     limit(ipLimiter, clientIp(c));
     const {phone} = await parseBody(c, SendSchema);
     limit(sendLimiter, phone);
-    if (services.verify) {
+    if (isReviewPhone(phone)) {
+      log.info(`[auth] review login: send-code for ${phone} (no SMS sent)`);
+    } else if (services.verify) {
       try {
         await services.verify.send(phone);
       } catch (err) {
@@ -45,7 +49,11 @@ export function authRoutes({db, config, services, log}) {
     const {phone, code} = await parseBody(c, VerifySchema);
     limit(verifyLimiter, phone);
     let approved = false;
-    if (config.devOtp && safeEqual(code, config.devOtp)) approved = true;
+    if (isReviewPhone(phone)) {
+      // The review number only ever accepts REVIEW_CODE; it never falls through to Twilio or DEV_OTP.
+      approved = safeEqual(code, config.review.code);
+      log.info(`[auth] review login ${approved ? 'succeeded' : 'failed'} for ${phone} from ${clientIp(c)}`);
+    } else if (config.devOtp && safeEqual(code, config.devOtp)) approved = true;
     else if (services.verify) {
       try {
         approved = await services.verify.check(phone, code);

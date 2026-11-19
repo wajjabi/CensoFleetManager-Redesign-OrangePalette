@@ -17,7 +17,7 @@ export function adminRoutes({db}) {
     if (status) { values.push(status); where.push(`p.status = $${values.length}`); }
     if (c.req.query('unfulfilled') === 'true') where.push('p.fulfilled_at IS NULL');
     const {rows} = await db.query(
-      `SELECT p.*, u.phone FROM payments p JOIN users u ON u.id = p.user_id
+      `SELECT p.*, u.phone FROM payments p LEFT JOIN users u ON u.id = p.user_id
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.created_at DESC LIMIT 500`,
       values,
     );
@@ -39,7 +39,7 @@ export function adminRoutes({db}) {
     if (!payment) throw new HttpError(404, 'not_found');
     if (payment.status !== 'succeeded') throw new HttpError(409, 'not_paid', {message: `Payment status is ${payment.status}; only succeeded payments can be fulfilled.`});
     await db.query('UPDATE payments SET fulfilled_at = COALESCE(fulfilled_at, now()), fulfilled_note = COALESCE($1, fulfilled_note), updated_at = now() WHERE id = $2', [note ?? null, id]);
-    const {rows: [row]} = await db.query('SELECT p.*, u.phone FROM payments p JOIN users u ON u.id = p.user_id WHERE p.id = $1', [id]);
+    const {rows: [row]} = await db.query('SELECT p.*, u.phone FROM payments p LEFT JOIN users u ON u.id = p.user_id WHERE p.id = $1', [id]);
     return c.json({ok: true, payment: paymentJson(row)});
   });
 
