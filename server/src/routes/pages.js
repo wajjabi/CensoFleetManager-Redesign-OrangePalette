@@ -111,7 +111,7 @@ function privacyHtml({companyName, supportEmail}) {
 
 <h2>Your rights</h2>
 <p>Under UK GDPR you have the right to access your data, correct it, delete it, restrict or object to how we use it, and receive a copy in a portable format. To use these rights, email ${mail}. We will reply within one month.</p>
-<div class="box"><strong>Deleting your account.</strong> In the app, go to <strong>Settings → Delete account</strong>. This immediately deletes your account and the data we hold on our servers (payment records are kept anonymised, as above). You can also ask by emailing ${mail} from or quoting your registered mobile number.</div>
+<div class="box"><strong>Deleting your account.</strong> In the app, go to the <strong>Account</strong> tab → <strong>Delete account</strong>. This immediately deletes your account and the data we hold on our servers (payment records are kept anonymised, as above). You can also ask by emailing ${mail} from or quoting your registered mobile number.</div>
 <p>If you are unhappy with how we handle your data, please contact us first. You can also complain to the Information Commissioner's Office (ICO) at <a href="https://ico.org.uk/make-a-complaint/">ico.org.uk</a> or on 0303 123 1113.</p>
 
 <h2>Security</h2>
@@ -141,7 +141,7 @@ function supportHtml({companyName, supportEmail}) {
 
 <h2>Delete your account</h2>
 <ol>
-<li>Open the Censo Fleet app and go to <strong>Settings</strong>.</li>
+<li>Open the Censo Fleet app and open the <strong>Account</strong> tab.</li>
 <li>Tap <strong>Delete account</strong> and confirm.</li>
 </ol>
 <p>Your account, vehicles, reminders, bookings and notification settings are deleted from our servers straight away. Payment records are kept anonymised for accounting, as explained in our <a href="/privacy">privacy policy</a>. Documents and photos stored only on your phone are removed when you delete the app. If you can't sign in, email ${mail} from or quoting your registered mobile number and we'll delete it for you.</p>
