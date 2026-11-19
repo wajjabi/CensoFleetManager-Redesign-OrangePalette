@@ -1,9 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
-import {Camera, Check, FileImage, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
+import {CalendarDays, Camera, Check, ChevronsUpDown, FileImage, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {AddRow, Field, List, PageHeader, Plate, Row, Section, SectionAction, fieldClass, selectClass} from '@/components/parts';
+import {AddRow, Field, List, PageHeader, Plate, Row, Section, SectionAction, selectClass} from '@/components/parts';
 import {PrimaryButton} from '@/flow';
 import {categories, categoryOf, documentTypes, groups, itemTitle, repeatOptions} from '@/lib/categories';
 import {loadFile} from '@/lib/files';
@@ -82,6 +81,7 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs}) {
   const soon = items.filter(item => { const days = daysUntil(item.due); return days !== null && days >= 0 && days <= 30; }).length;
   const monthly = monthlyTotal(items);
   const tracked = new Set(items.map(item => item.category));
+  const finesDone = account.reminders.filter(item => item.car === carIndex && item.done && categoryOf(item.category).group === 'fines');
 
   if (!car) return null;
   return (
@@ -98,8 +98,11 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs}) {
 
       {groups.filter(group => group.id !== 'other' || items.some(item => categoryOf(item.category).group === 'other')).map(group => {
         const groupItems = items.filter(item => categoryOf(item.category).group === group.id);
-        const missing = categories.filter(category => category.group === group.id && !category.custom && !tracked.has(category.id)
-          && (group.id !== 'fines' || !category.notice));
+        const missing = group.id === 'fines'
+          ? categories.filter(category => category.group === 'fines')
+          : categories.filter(category => category.group === group.id && !category.custom && !tracked.has(category.id));
+        const handled = group.id === 'fines' ? finesDone : [];
+        const handledTotal = handled.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
         return (
           <Section key={group.id} title={group.label} action={<SectionAction icon={Plus} onClick={() => newItem({car: carIndex, group: group.id})}>Add</SectionAction>}>
             {(groupItems.length > 0 || group.id === 'fines') && (
@@ -109,6 +112,11 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs}) {
               </List>
             )}
             {!groupItems.length && group.id !== 'fines' && <p className="text-[15px] text-muted-foreground">Nothing tracked yet.</p>}
+            {handled.length > 0 && (
+              <p className="mt-3 px-1 text-[13px] text-muted-foreground">
+                {handled.length} handled{handledTotal ? ` · ${formatMoney(handledTotal)} paid` : ''}
+              </p>
+            )}
             <Chips items={missing} onPick={category => newItem({car: carIndex, category})} />
           </Section>
         );
@@ -142,105 +150,146 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs}) {
   );
 }
 
-const dateLabel = category => category.notice ? 'Deadline on the notice'
-  : category.group === 'payments' ? 'Next payment date'
-    : category.group === 'legal' ? 'Expiry or renewal date' : 'Next due date';
-const detailLabel = category => category.notice ? 'Notice reference (optional)'
-  : category.id === 'Parking permit' ? 'Permit number or zone (optional)'
-    : category.group === 'payments' ? 'Provider or agreement number (optional)' : 'Notes (optional)';
+const dateLabel = category => category.notice ? 'Deadline'
+  : category.group === 'payments' ? 'Next payment'
+    : category.group === 'legal' ? 'Renewal date' : 'Due date';
+const detailLabel = category => category.notice ? 'Reference'
+  : category.id === 'Parking permit' ? 'Permit no. or zone'
+    : category.group === 'payments' ? 'Provider' : 'Notes';
+const nextActions = ['Review notice', 'Pay', 'Challenge', 'Respond to notice', 'Pay fixed penalty', 'Other'];
+
+function FormRow({label, htmlFor, children, onClick}) {
+  return (
+    <div
+      onClick={onClick}
+      className={cn('relative flex min-h-14 items-center gap-4 px-4', onClick && 'cursor-pointer transition-colors duration-200 hover:bg-white/[0.03] active:bg-white/[0.05]')}
+    >
+      <label htmlFor={htmlFor} className="shrink-0 text-[15px]">{label}</label>
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-right text-[15px] text-muted-foreground">{children}</div>
+    </div>
+  );
+}
+
+// A native select laid invisibly over a styled value, so phones get their own picker.
+function SelectRow({label, id, display, value, onChange, name, children}) {
+  return (
+    <FormRow label={label} htmlFor={id}>
+      <span className="truncate">{display}</span>
+      <ChevronsUpDown className="size-4 shrink-0 opacity-60" aria-hidden="true" />
+      <select id={id} name={name} value={value} onChange={onChange} className="absolute inset-0 cursor-pointer opacity-0">{children}</select>
+    </FormRow>
+  );
+}
+
+const inlineInput = 'w-full min-w-0 bg-transparent text-right text-[15px] text-foreground outline-none placeholder:text-muted-foreground/60';
 
 export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete}) {
   const existing = item.index !== undefined;
   const [categoryId, setCategoryId] = useState(item.category);
+  const [car, setCar] = useState(Number(item.car) || 0);
+  const [due, setDue] = useState(item.due || '');
   const [repeat, setRepeat] = useState(Number(item.repeat ?? categoryOf(item.category).repeat ?? 0));
+  const [nextAction, setNextAction] = useState(item.nextAction || '');
   const [dueError, setDueError] = useState('');
+  const dateRef = useRef(null);
   const category = categoryOf(categoryId);
+  const Icon = category.icon;
 
   function changeCategory(id) {
     setCategoryId(id);
     if (!existing) setRepeat(categoryOf(id).repeat ?? 0);
   }
+  function pickDate() {
+    try { dateRef.current.showPicker(); } catch { dateRef.current.focus(); }
+  }
   function submit(event) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
-    if (!values.due) {
-      setDueError(category.notice ? 'Enter the deadline shown on the notice.' : 'Enter a date so Fleet can remind you.');
-      event.currentTarget.elements.due.focus();
+    if (!due) {
+      setDueError('Choose a date.');
       return;
     }
-    onSave({...values, car: Number(values.car), repeat: category.notice ? 0 : repeat, amount: values.amount ?? ''});
+    onSave({
+      ...values, category: categoryId, car, due, repeat: category.notice ? 0 : repeat,
+      nextAction: category.notice ? nextAction : '', amount: values.amount ?? '',
+    });
   }
 
   const nextDue = repeat > 0 && item.due ? addMonths(item.due, repeat) : '';
+  const showAmount = category.amount || category.notice;
   return (
     <>
-      <PageHeader
-        onBack={onBack}
-        title={existing ? itemTitle(item) : category.notice ? 'Review notice' : 'Add a reminder'}
-        description={item.done ? `Completed ${displayDate(item.lastDone || item.due)}.`
-          : item.source === 'demo-notice' ? 'Check the sample details before saving.'
-            : category.notice ? 'Copy the deadline from the notice. Fleet will set up the reminder.'
-              : 'Fleet reminds you before it’s due. Repeating items roll forward when you mark them done.'}
-      />
+      <PageHeader onBack={onBack} title={existing ? itemTitle(item) : category.notice ? 'Review notice' : category.label}>
+        <span className="mt-4 flex size-12 items-center justify-center rounded-2xl bg-secondary"><Icon className="size-[22px]" aria-hidden="true" /></span>
+      </PageHeader>
+      {item.done && <p className="mt-2 text-[15px] text-muted-foreground">Completed {displayDate(item.lastDone || item.due)}</p>}
       {photo && <img className="mt-6 max-h-64 w-full rounded-2xl border border-border bg-card object-contain" src={photo} alt="Photo of the notice" />}
-      <form className="mt-8 grid gap-5" onSubmit={submit} noValidate>
-        <Field label="What is it?" htmlFor="category">
-          <select id="category" name="category" value={categoryId} onChange={event => changeCategory(event.target.value)} className={selectClass}>
+
+      <form className="mt-8" onSubmit={submit} noValidate>
+        <List>
+          <SelectRow label="Type" id="category" display={category.label} value={categoryId} onChange={event => changeCategory(event.target.value)}>
             {groups.map(group => (
               <optgroup key={group.id} label={group.label}>
                 {categories.filter(option => option.group === group.id).map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
               </optgroup>
             ))}
-          </select>
-        </Field>
-        {category.custom && (
-          <Field label="Name" htmlFor="title">
-            <Input id="title" name="title" defaultValue={item.title} maxLength={60} placeholder="For example, dashcam subscription" className={fieldClass} />
-          </Field>
-        )}
-        <Field label="Vehicle" htmlFor="car">
-          <select id="car" name="car" defaultValue={item.car} className={selectClass}>
-            {account.cars.map((car, i) => <option key={car.reg} value={i}>{formatReg(car.reg)}</option>)}
-          </select>
-        </Field>
-        <Field label={dateLabel(category)} htmlFor="due">
-          <Input
-            id="due"
-            type="date"
-            name="due"
-            defaultValue={item.due}
-            onChange={() => setDueError('')}
-            aria-invalid={Boolean(dueError)}
-            aria-describedby={dueError ? 'due-error' : undefined}
-            className={cn(fieldClass, '[color-scheme:dark]')}
-          />
-          {dueError && <p id="due-error" role="alert" className="text-sm text-destructive">{dueError}</p>}
-        </Field>
-        {!category.notice && (
-          <Field label="Repeats" htmlFor="repeat">
-            <select id="repeat" value={repeat} onChange={event => setRepeat(Number(event.target.value))} className={selectClass}>
-              {repeatOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </Field>
-        )}
-        {(category.amount || category.notice) && (
-          <Field label={category.group === 'payments' ? 'Amount each time (£)' : 'Amount (£, optional)'} htmlFor="amount">
-            <Input id="amount" name="amount" type="number" inputMode="decimal" min="0" step="0.01" defaultValue={item.amount} placeholder="0.00" className={fieldClass} />
-          </Field>
-        )}
-        <Field label={detailLabel(category)} htmlFor="detail">
-          <Input id="detail" name="detail" defaultValue={item.detail} maxLength={120} autoComplete="off" spellCheck={false} className={fieldClass} />
-        </Field>
-        {category.notice && (
-          <Field label="Next action" htmlFor="nextAction">
-            <select id="nextAction" name="nextAction" defaultValue={item.nextAction ?? ''} className={selectClass}>
-              <option value="">Review notice</option><option>Pay</option><option>Challenge</option>
-              <option>Respond to notice</option><option>Pay fixed penalty</option><option>Other</option>
-            </select>
-          </Field>
-        )}
-        <div className="mt-3 grid gap-3">
-          <PrimaryButton type="submit"><span className="font-semibold">{existing ? 'Save changes' : category.notice ? 'Confirm notice' : 'Save reminder'}</span></PrimaryButton>
+          </SelectRow>
+          {category.custom && (
+            <FormRow label="Name" htmlFor="title">
+              <input id="title" name="title" defaultValue={item.title} maxLength={60} placeholder="Required" className={inlineInput} />
+            </FormRow>
+          )}
+          <SelectRow label="Vehicle" id="car" display={formatReg(account.cars[car]?.reg || '')} value={car} onChange={event => setCar(Number(event.target.value))}>
+            {account.cars.map((entry, i) => <option key={entry.reg} value={i}>{formatReg(entry.reg)}</option>)}
+          </SelectRow>
+        </List>
+
+        <div className="mt-4">
+          <List>
+            <FormRow label={dateLabel(category)} htmlFor="due" onClick={pickDate}>
+              <span className={cn('truncate', due ? 'text-foreground' : dueError ? 'text-destructive' : '')}>{due ? displayDate(due) : 'Choose'}</span>
+              <CalendarDays className="size-4 shrink-0 opacity-60" aria-hidden="true" />
+              <input
+                ref={dateRef}
+                id="due"
+                type="date"
+                value={due}
+                onChange={event => { setDue(event.target.value); setDueError(''); }}
+                aria-invalid={Boolean(dueError)}
+                className="pointer-events-none absolute right-4 bottom-0 h-px w-px opacity-0 [color-scheme:dark]"
+                tabIndex={-1}
+              />
+            </FormRow>
+            {!category.notice && (
+              <SelectRow label="Repeats" id="repeat" display={repeatOptions.find(option => option.value === repeat)?.label} value={repeat} onChange={event => setRepeat(Number(event.target.value))}>
+                {repeatOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </SelectRow>
+            )}
+            {showAmount && (
+              <FormRow label="Amount" htmlFor="amount">
+                <span className="text-foreground/70">£</span>
+                <input id="amount" name="amount" type="number" inputMode="decimal" min="0" step="0.01" defaultValue={item.amount} placeholder="0.00" className={cn(inlineInput, 'w-auto min-w-14 flex-none tabular-nums [field-sizing:content]')} />
+              </FormRow>
+            )}
+            {category.notice && (
+              <SelectRow label="Next step" id="nextAction" display={nextAction || 'Review notice'} value={nextAction} onChange={event => setNextAction(event.target.value)}>
+                {nextActions.map(option => <option key={option} value={option === 'Review notice' ? '' : option}>{option}</option>)}
+              </SelectRow>
+            )}
+          </List>
+        </div>
+        {dueError && <p role="alert" className="mt-2 px-1 text-sm text-destructive">{dueError}</p>}
+
+        <div className="mt-4">
+          <List>
+            <FormRow label={detailLabel(category)} htmlFor="detail">
+              <input id="detail" name="detail" defaultValue={item.detail} maxLength={120} autoComplete="off" spellCheck={false} placeholder="Optional" className={inlineInput} />
+            </FormRow>
+          </List>
+        </div>
+
+        <div className="mt-8 grid gap-3">
+          <PrimaryButton type="submit"><span className="font-semibold">{existing ? 'Save changes' : 'Save'}</span></PrimaryButton>
           {existing && !item.done && (
             <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => onDone(item.index)}>
               <Check className="size-4" aria-hidden="true" />
@@ -291,7 +340,7 @@ export function Documents({account, carIndex, focus, go, onAdd, onDelete}) {
 
   return (
     <>
-      <PageHeader onBack={() => go('car')} backLabel={formatReg(car?.reg || '')} title="Documents" description="Keep your V5C, insurance, MOT certificates, permits and receipts with the car. Files stay on this device." />
+      <PageHeader onBack={() => go('car')} backLabel={formatReg(car?.reg || '')} title="Documents" />
 
       <div className="mt-8 grid gap-3">
         <Field label="Document type" htmlFor="docType">

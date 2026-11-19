@@ -1,14 +1,14 @@
 import {useEffect, useState} from 'react';
 import {AnimatePresence, MotionConfig, motion} from 'motion/react';
-import {Camera, ChevronRight, CircleCheck, House, LogOut, Plus, ScanLine} from 'lucide-react';
+import {Camera, CircleCheck, House, LogOut, Plus, ScanLine} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {AddRow, List, PageHeader, Plate, Section, SectionAction} from '@/components/parts';
-import {CarPage, Documents, ItemEditor, ItemRow, activeItems, blankItem, monthlyTotal, today} from '@/car';
+import {CarPage, Documents, ItemEditor, ItemRow, activeItems, blankItem, today} from '@/car';
 import {StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
-import {categoryOf, isNotice, itemTitle} from '@/lib/categories';
+import {categoryOf, isNotice} from '@/lib/categories';
 import {deleteFile, saveFile} from '@/lib/files';
 import {
-  addMonths, dateIn, daysUntil, formatMoney, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
+  addMonths, dateIn, daysUntil, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
   sampleMot, uid, writeStore,
 } from '@/lib/store';
 import {cn} from '@/lib/utils';
@@ -260,13 +260,9 @@ function AppFrame({page, back, go, children}) {
 
 function Dashboard({account, go, openItem, openCar, logout}) {
   const active = activeItems(account);
-  const urgent = item => { const days = daysUntil(item.due); return days !== null && days <= 14; };
-  const attention = [...active.filter(item => isNotice(item)), ...active.filter(item => !isNotice(item) && urgent(item))];
-  const later = active.filter(item => !isNotice(item) && !urgent(item)).slice(0, 6);
-  const overdue = active.filter(item => daysUntil(item.due) < 0).length;
-  const summary = attention.length
-    ? `${attention.length} ${attention.length === 1 ? 'thing needs' : 'things need'} attention${overdue ? `, ${overdue} overdue` : ''}.`
-    : 'You’re all clear. Nothing due in the next two weeks.';
+  const tickets = active.filter(isNotice);
+  const deadlines = active.filter(item => !isNotice(item));
+  const overdue = tickets.filter(item => daysUntil(item.due) < 0).length;
 
   return (
     <>
@@ -280,53 +276,42 @@ function Dashboard({account, go, openItem, openCar, logout}) {
       <h1 className="mt-6 text-[2rem] leading-[1.12] font-semibold tracking-[-0.03em] text-balance">
         {greeting()}{account.name ? `, ${account.name}` : ''}.
       </h1>
-      <p className="mt-2 text-[15px] text-muted-foreground">{summary}</p>
+      {tickets.length > 0 && (
+        <p className="mt-2 text-[15px] text-muted-foreground">
+          {tickets.length} {tickets.length === 1 ? 'notice needs' : 'notices need'} attention{overdue ? `, ${overdue} overdue` : ''}.
+        </p>
+      )}
 
-      <Section title="Needs attention">
+      <Section title="Tickets & fines">
         <List>
-          {attention.map(item => <ItemRow key={item.index} item={item} account={account} showCar={account.cars.length > 1} onOpen={openItem} />)}
-          <AddRow icon={Camera} onClick={() => go('scan')}>Scan a ticket or notice</AddRow>
+          {tickets.map(item => <ItemRow key={item.index} item={item} account={account} showCar={account.cars.length > 1} onOpen={openItem} />)}
+          <AddRow icon={Camera} onClick={() => go('scan')}>Scan a notice</AddRow>
         </List>
       </Section>
 
       <Section title="Vehicles" action={<SectionAction icon={Plus} onClick={() => go('vehicle')}>Add</SectionAction>}>
-        <div className="grid gap-2.5">
-          {account.cars.map((car, index) => {
-            const items = active.filter(item => item.car === index);
-            const next = items.find(item => item.due);
-            const late = items.filter(item => daysUntil(item.due) < 0).length;
-            const monthly = monthlyTotal(items);
-            const meta = [
-              `${items.length} tracked`,
-              late ? `${late} overdue` : next && `${itemTitle(next)} ${relativeDays(next.due).toLowerCase()}`,
-              monthly && `${formatMoney(monthly)}/month`,
-            ].filter(Boolean).join(' · ');
-            return (
-              <button
-                key={car.reg}
-                type="button"
-                onClick={() => openCar(index)}
-                className="flex w-full cursor-pointer items-center gap-3.5 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors duration-200 hover:bg-white/[0.03] focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none active:bg-white/[0.05]"
-              >
-                <span className="min-w-0 flex-1">
-                  <Plate reg={car.reg} />
-                  <span className={cn('mt-2 block truncate text-[13px]', late ? 'text-destructive' : 'text-muted-foreground')}>{meta}</span>
-                </span>
-                <span className="shrink-0 text-[13px] text-muted-foreground">Open</span>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap gap-2.5">
+          {account.cars.map((car, index) => (
+            <button
+              key={car.reg}
+              type="button"
+              onClick={() => openCar(index)}
+              aria-label={`Open ${car.reg}`}
+              className="cursor-pointer rounded-md transition-opacity duration-200 hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none active:opacity-80"
+            >
+              <Plate reg={car.reg} />
+            </button>
+          ))}
         </div>
       </Section>
 
-      {later.length > 0 && (
-        <Section title="Coming up">
+      <Section title="Upcoming">
+        {deadlines.length ? (
           <List>
-            {later.map(item => <ItemRow key={item.index} item={item} account={account} showCar onOpen={openItem} />)}
+            {deadlines.slice(0, 8).map(item => <ItemRow key={item.index} item={item} account={account} showCar onOpen={openItem} />)}
           </List>
-        </Section>
-      )}
+        ) : <p className="text-[15px] text-muted-foreground">No upcoming deadlines.</p>}
+      </Section>
     </>
   );
 }
@@ -334,7 +319,7 @@ function Dashboard({account, go, openItem, openCar, logout}) {
 function Scan({go, openNotice}) {
   return (
     <>
-      <PageHeader onBack={() => go('dashboard')} title="Scan a notice" description="Take a photo of a parking or speeding notice. You’ll check the details before saving." />
+      <PageHeader onBack={() => go('dashboard')} title="Scan a notice" />
       <label className="mt-8 flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-white/20 bg-card text-center transition-colors duration-200 hover:border-white/35 focus-within:ring-[3px] focus-within:ring-ring/60">
         <span className="flex size-14 items-center justify-center rounded-full bg-secondary"><Camera className="size-6" aria-hidden="true" /></span>
         <span className="text-[15px] font-medium">Take or choose a photo</span>
