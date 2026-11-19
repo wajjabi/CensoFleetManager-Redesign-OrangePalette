@@ -9,7 +9,7 @@ import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {PrimaryButton, StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
 import {
-  dateIn, daysUntil, displayDate, formatPhone, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
+  dateIn, daysUntil, displayDate, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
   sampleMot, writeStore,
 } from '@/lib/store';
 import {cn} from '@/lib/utils';
@@ -301,7 +301,6 @@ function Dashboard({account, go, openNotice, logout}) {
         {greeting()}{account.name ? `, ${account.name}` : ''}.
       </h1>
       <p className="mt-2 text-[15px] text-muted-foreground">{summary}</p>
-      {account.phone && <p className="mt-1 text-[13px] text-muted-foreground/70 tabular-nums">{formatPhone(account.phone)}</p>}
 
       <Section title="Tickets & fines">
         <List>
