@@ -5,6 +5,7 @@ import {Button} from '@/components/ui/button';
 import {AddRow, List, PageHeader, Plate, Section, SectionAction} from '@/components/parts';
 import {CarPage, Documents, ItemEditor, ItemRow, activeItems, blankItem, today} from '@/car';
 import {Setup, SetupCard} from '@/setup';
+import {Checkout} from '@/payments';
 import {estimateTyreChange} from '@/lib/tyres';
 import {StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
 import {categoryOf, isNotice} from '@/lib/categories';
@@ -205,6 +206,11 @@ export function App() {
       after(),
     );
   }
+  function payItem(index, {payment, amount, id}) {
+    save(current => ({
+      reminders: current.reminders.map((entry, i) => i === index ? {...entry, id, amount: entry.amount || amount, done: true, lastDone: today(), payment} : entry),
+    }));
+  }
   function remove(index) {
     updateAccount({reminders: account.reminders.filter((_, i) => i !== index)}, 'Deleted.', after());
   }
@@ -240,7 +246,8 @@ export function App() {
         {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} openSetup={openSetup} />}
         {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}
         {page === 'scan' && <Scan go={go} openNotice={openNotice} />}
-        {page === 'review' && notice && <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} />}
+        {page === 'review' && notice && <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} onPay={() => go('checkout')} />}
+        {page === 'checkout' && notice && <Checkout key={notice.index} account={account} item={notice} onBack={() => go('review')} onCard={card => save(() => ({card}))} onPaid={result => payItem(notice.index, result)} onClose={() => go(after())} />}
       </AppFrame>
     );
   }
