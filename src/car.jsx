@@ -1,16 +1,13 @@
 import {useEffect, useRef, useState} from 'react';
-import {CalendarCheck, CalendarDays, CalendarPlus, Camera, Check, ChevronsUpDown, CircleDot, FileImage, Gauge, RefreshCw, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
+import {CalendarDays, Camera, Check, ChevronsUpDown, CircleDot, FileImage, Gauge, RefreshCw, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {AddRow, Field, List, PageHeader, Plate, Row, Section, SectionAction, selectClass} from '@/components/parts';
-import {PrimaryButton} from '@/flow';
-import {categories, categoryOf, documentTypes, groups, itemTitle, repeatOptions} from '@/lib/categories';
+import {categories, categoryOf, documentTypes, groups, itemTitle} from '@/lib/categories';
 import {loadFile} from '@/lib/files';
-import {exportIcs} from '@/lib/ics';
-import {paidOn} from '@/lib/payments';
 import {annualMiles, formatMiles, treadOf} from '@/lib/tyres';
 import {SetupCard} from '@/setup';
-import {addMonths, dateIn, daysUntil, displayDate, formatMoney, formatReg, relativeDays} from '@/lib/store';
+import {dateIn, daysUntil, displayDate, formatMoney, formatReg, relativeDays} from '@/lib/store';
 import {cn} from '@/lib/utils';
 
 const shortRepeat = months => ({1: 'monthly', 12: 'yearly'}[months] || `every ${months} months`);
@@ -197,13 +194,6 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs, ope
   );
 }
 
-const dateLabel = category => category.notice ? 'Deadline'
-  : category.group === 'payments' ? 'Next payment'
-    : category.group === 'legal' ? 'Renewal date' : 'Due date';
-const detailLabel = category => category.notice ? 'Reference'
-  : category.id === 'Parking permit' ? 'Permit no. or zone'
-    : category.group === 'payments' ? 'Provider' : 'Notes';
-const nextActions = ['Review notice', 'Pay', 'Challenge', 'Respond to notice', 'Pay fixed penalty', 'Other'];
 
 export function FormRow({label, htmlFor, children, onClick}) {
   return (
@@ -248,132 +238,6 @@ export function DateRow({label, id, value, onChange, error, placeholder = 'Choos
         tabIndex={-1}
       />
     </FormRow>
-  );
-}
-
-export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete, onPay, onBook}) {
-  const existing = item.index !== undefined;
-  const [categoryId, setCategoryId] = useState(item.category);
-  const [car, setCar] = useState(Number(item.car) || 0);
-  const [due, setDue] = useState(item.due || '');
-  const [repeat, setRepeat] = useState(Number(item.repeat ?? categoryOf(item.category).repeat ?? 0));
-  const [nextAction, setNextAction] = useState(item.nextAction || '');
-  const [dueError, setDueError] = useState('');
-  const category = categoryOf(categoryId);
-  const Icon = category.icon;
-
-  function changeCategory(id) {
-    setCategoryId(id);
-    if (!existing) setRepeat(categoryOf(id).repeat ?? 0);
-  }
-  function submit(event) {
-    event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget));
-    if (!due) {
-      setDueError('Choose a date.');
-      return;
-    }
-    onSave({
-      ...values, category: categoryId, car, due, repeat: category.notice ? 0 : repeat,
-      nextAction: category.notice ? nextAction : '', amount: values.amount ?? '',
-    });
-  }
-
-  const nextDue = repeat > 0 && item.due ? addMonths(item.due, repeat) : '';
-  const showAmount = category.amount || category.notice;
-  const canPay = onPay && existing && !item.done && categoryOf(item.category).group === 'fines';
-  return (
-    <>
-      <PageHeader onBack={onBack} title={existing ? itemTitle(item) : category.notice ? 'Review notice' : category.label}>
-        <span className="mt-4 flex size-12 items-center justify-center rounded-2xl bg-secondary"><Icon className="size-[22px]" aria-hidden="true" /></span>
-      </PageHeader>
-      {item.done && <p className="mt-2 text-[15px] text-muted-foreground">{item.payment ? `Paid ${formatMoney(item.payment.total)} on ${paidOn(item.payment)}` : `Completed ${displayDate(item.lastDone || item.due)}`}</p>}
-      {photo && <img className="mt-6 max-h-64 w-full rounded-2xl border border-border bg-card object-contain" src={photo} alt="Photo of the notice" />}
-
-      <form className="mt-8" onSubmit={submit} noValidate>
-        <List>
-          <SelectRow label="Type" id="category" display={category.label} value={categoryId} onChange={event => changeCategory(event.target.value)}>
-            {groups.map(group => (
-              <optgroup key={group.id} label={group.label}>
-                {categories.filter(option => option.group === group.id).map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-              </optgroup>
-            ))}
-          </SelectRow>
-          {category.custom && (
-            <FormRow label="Name" htmlFor="title">
-              <input id="title" name="title" defaultValue={item.title} maxLength={60} placeholder="Required" className={inlineInput} />
-            </FormRow>
-          )}
-          <SelectRow label="Vehicle" id="car" display={formatReg(account.cars[car]?.reg || '')} value={car} onChange={event => setCar(Number(event.target.value))}>
-            {account.cars.map((entry, i) => <option key={entry.reg} value={i}>{formatReg(entry.reg)}</option>)}
-          </SelectRow>
-        </List>
-
-        <div className="mt-4">
-          <List>
-            <DateRow label={dateLabel(category)} id="due" value={due} error={dueError} onChange={value => { setDue(value); setDueError(''); }} />
-            {!category.notice && (
-              <SelectRow label="Repeats" id="repeat" display={repeatOptions.find(option => option.value === repeat)?.label} value={repeat} onChange={event => setRepeat(Number(event.target.value))}>
-                {repeatOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </SelectRow>
-            )}
-            {showAmount && (
-              <FormRow label="Amount" htmlFor="amount">
-                <span className="text-foreground/70">£</span>
-                <input id="amount" name="amount" type="number" inputMode="decimal" min="0" step="0.01" defaultValue={item.amount} placeholder="0.00" className={cn(inlineInput, 'w-auto min-w-14 flex-none tabular-nums [field-sizing:content]')} />
-              </FormRow>
-            )}
-            {category.notice && (
-              <SelectRow label="Next step" id="nextAction" display={nextAction || 'Review notice'} value={nextAction} onChange={event => setNextAction(event.target.value)}>
-                {nextActions.map(option => <option key={option} value={option === 'Review notice' ? '' : option}>{option}</option>)}
-              </SelectRow>
-            )}
-          </List>
-        </div>
-        {dueError && <p role="alert" className="mt-2 px-1 text-sm text-destructive">{dueError}</p>}
-
-        <div className="mt-4">
-          <List>
-            <FormRow label={detailLabel(category)} htmlFor="detail">
-              <input id="detail" name="detail" defaultValue={item.detail} maxLength={120} autoComplete="off" spellCheck={false} placeholder="Optional" className={inlineInput} />
-            </FormRow>
-          </List>
-        </div>
-
-        <div className="mt-8 grid gap-3">
-          {canPay && <PrimaryButton type="button" onClick={() => onPay(item)}><span className="font-semibold">Pay now</span></PrimaryButton>}
-          {canPay
-            ? <Button type="submit" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium">Save changes</Button>
-            : <PrimaryButton type="submit"><span className="font-semibold">{existing ? 'Save changes' : 'Save'}</span></PrimaryButton>}
-          {onBook && category.bookable && !item.done && (
-            <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => onBook({car, types: [categoryId]})}>
-              <CalendarCheck className="size-4" aria-hidden="true" />Book it in
-            </Button>
-          )}
-          {existing && !item.done && (
-            <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => onDone(item.index)}>
-              <Check className="size-4" aria-hidden="true" />
-              {categoryOf(item.category).action || 'Mark done'}{nextDue ? ` · next ${displayDate(nextDue)}` : ''}
-            </Button>
-          )}
-          {existing && !item.done && item.due && (
-            <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => exportIcs([item], account, itemTitle(item)).catch(() => {})}>
-              <CalendarPlus className="size-4" aria-hidden="true" />Add to calendar
-            </Button>
-          )}
-          {existing && (
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-12 rounded-[13px] text-[15px] text-destructive hover:text-destructive"
-              onClick={() => { if (window.confirm('Delete this reminder?')) onDelete(item.index); }}
-            >
-              <Trash2 className="size-4" aria-hidden="true" />Delete
-            </Button>
-          )}
-        </div>
-      </form>
-    </>
   );
 }
 

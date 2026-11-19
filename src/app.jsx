@@ -3,7 +3,8 @@ import {AnimatePresence, MotionConfig, motion} from 'motion/react';
 import {Camera, CircleCheck, CircleUserRound, House, Plus, ScanLine} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {PageHeader} from '@/components/parts';
-import {CarPage, Documents, ItemEditor, blankItem, today} from '@/car';
+import {CarPage, Documents, blankItem, today} from '@/car';
+import {ItemEditor} from '@/editor';
 import {Setup} from '@/setup';
 import {Dashboard} from '@/home';
 import {Account} from '@/settings';
@@ -342,6 +343,8 @@ export function App() {
         : <Welcome key="welcome" onSignup={() => go('signup')} onLogin={() => go('login')} />;
   } else if (page === 'setup' && account.cars[carIndex]) {
     screen = <Setup key={`${carIndex}-${setupOnly}`} account={account} carIndex={carIndex} only={setupOnly} onAnswer={answerSetup} onSkip={skipSetup} onUpload={uploadSetupDoc} onExit={exitSetup} />;
+  } else if (page === 'review' && notice) {
+    screen = <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} onPay={() => go('checkout')} onBook={draft => openBooking({draft})} />;
   } else if (page === 'vehicle') {
     screen = <StepFlow key="vehicle" steps={vehicleSteps} onComplete={addVehicle} onExit={() => go('dashboard')} finishLabel="Add vehicle" />;
   } else {
@@ -354,7 +357,6 @@ export function App() {
         {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}
         {page === 'scan' && <Scan go={go} openNotice={openNotice} />}
         {page === 'account' && <Account key={store.current} account={account} onChange={changes => save(() => changes)} onToast={setToast} logout={logout} onDelete={deleteAccount} />}
-        {page === 'review' && notice && <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} onPay={() => go('checkout')} onBook={draft => openBooking({draft})} />}
         {page === 'checkout' && notice && <Checkout key={notice.index} account={account} item={notice} onBack={() => go('review')} onCard={card => save(() => ({card}))} onPaid={result => payItem(notice.index, result)} onClose={() => go(after())} />}
       </AppFrame>
     );
