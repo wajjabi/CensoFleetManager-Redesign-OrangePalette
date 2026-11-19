@@ -1,7 +1,7 @@
-# Fleet mobile prototype
+# Fleet
 
-Open `index.html` in a browser. Add a car, choose one of nine reminder types, set a date, and view it on the dashboard. Select a reminder to reschedule it or mark it done.
+Mobile-first React and Vite prototype. Run `npm ci` and `npm run dev` with Node 22. Run `npm run build` to build the static production bundle.
 
-Cars and reminders are saved in the current browser. Reminder timing is simulated and no email is sent. Use sample data when testing on a shared device.
+Enter sample contact details and a registration to see an automatically created sample MOT reminder. The dashboard puts tickets first. Use **Scan a notice** to add a sample ticket or review an image and confirm the deadline. Fleet assigns the reminder timing. Use **Mark handled** to close a notice.
 
-The setup screen demonstrates automatic MOT reminders with a sample due date. The notice scanner accepts a photo for manual review and includes a prefilled sample parking notice. Live DVSA requests, photo recognition, accounts and notification delivery are pending.
+Vehicle registrations, first name and confirmed notice details persist in the current browser. The prototype discards contact details and keeps photos in memory for review. Secure accounts, live vehicle lookup, photo recognition and notification delivery are pending.
