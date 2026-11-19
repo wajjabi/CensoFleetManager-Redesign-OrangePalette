@@ -2,8 +2,8 @@
 // also sent to the booking desk, and statuses (confirmed slot, garage, price) are pulled back.
 import {categoryOf} from '@/lib/categories';
 
-const API = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
-export const hasApi = Boolean(API);
+import {API, api, hasApi} from '@/lib/api';
+export {hasApi};
 
 export const modes = [
   {id: 'collect', label: 'Collect & return'},
@@ -32,25 +32,22 @@ export const formatPostcode = value => {
 const REMOTE_FIELDS = ['status', 'slot', 'garage', 'price', 'reference'];
 const pick = data => Object.fromEntries(REMOTE_FIELDS.filter(key => data?.[key] !== undefined && data[key] !== null).map(key => [key, data[key]]));
 
-async function request(path, options = {}) {
-  const response = await fetch(`${API}${path}`, {
-    ...options,
-    headers: {'Content-Type': 'application/json', Accept: 'application/json', ...options.headers},
-  });
-  if (!response.ok) throw new Error(`Booking API ${response.status}`);
-  return response.status === 204 ? null : response.json().catch(() => null);
-}
-
 // Returns the desk's updates for this booking, or null when local only / unreachable.
 export async function sendBooking(booking, account) {
   if (!API) return null;
   try {
     const car = account.cars[booking.car];
-    const data = await request('/bookings', {
-      method: 'POST',
-      body: JSON.stringify({...booking, reg: car?.reg, name: account.name, phone: account.phone}),
+    const data = await api('POST', '/bookings', {
+      id: booking.id,
+      car: car?.reg || String(booking.car),
+      types: booking.types,
+      dates: (booking.dates || []).filter(Boolean),
+      first: booking.first ? 'first available' : '',
+      mode: booking.mode || '',
+      address: [booking.address, booking.postcode].filter(Boolean).join(', '),
+      notes: booking.notes || '',
     });
-    return {...pick(data), synced: true};
+    return {...pick(data.booking), synced: true};
   } catch {
     return null;
   }
@@ -59,10 +56,7 @@ export async function sendBooking(booking, account) {
 export async function sendCancel(booking, account) {
   if (!API) return;
   try {
-    await request(`/bookings/${encodeURIComponent(booking.id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({status: 'cancelled', phone: account.phone}),
-    });
+    await api('POST', `/bookings/${encodeURIComponent(booking.id)}/cancel`);
   } catch {
     // Best effort: the next refresh keeps the local cancellation.
   }
@@ -70,10 +64,10 @@ export async function sendCancel(booking, account) {
 
 // Returns {id: updates} for this account's bookings, or null.
 export async function fetchBookings(account) {
-  if (!API || !account?.phone) return null;
+  if (!API || !account) return null;
   try {
-    const data = await request(`/bookings?phone=${encodeURIComponent(account.phone)}`);
-    const list = Array.isArray(data) ? data : data?.bookings;
+    const data = await api('GET', '/bookings');
+    const list = data?.bookings;
     if (!Array.isArray(list)) return null;
     return Object.fromEntries(list.filter(item => item?.id).map(item => [item.id, pick(item)]));
   } catch {

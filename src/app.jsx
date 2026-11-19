@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {AnimatePresence, MotionConfig, motion} from 'motion/react';
 import {Camera, CircleCheck, CircleUserRound, House, Plus, ScanLine} from 'lucide-react';
 import {Button} from '@/components/ui/button';
@@ -13,6 +13,8 @@ import {sendBooking, sendCancel} from '@/lib/bookings';
 import {estimateTyreChange} from '@/lib/tyres';
 import {StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
 import {prototypeAuth, sendCode, verifyCode} from '@/lib/auth';
+import {hasApi, setToken} from '@/lib/api';
+import {pullAccount, pushAccount} from '@/lib/sync';
 import {categoryOf, isNotice} from '@/lib/categories';
 import {deleteFile, saveFile} from '@/lib/files';
 import {
@@ -47,6 +49,15 @@ export function App() {
   useEffect(() => {
     syncNotifications(account);
   }, [account]);
+  // Send changes to the server a moment after they settle.
+  useEffect(() => {
+    if (!hasApi || !account) return;
+    const timer = setTimeout(() => {
+      pushAccount(account).then(newer => { if (newer) save(() => newer); });
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [account]); // eslint-disable-line react-hooks/exhaustive-deps
+  const remote = useRef(null);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 4000);
@@ -87,10 +98,34 @@ export function App() {
     validate: async (value, {phone}) => {
       if (value.length !== 6) return 'Enter the 6-digit code.';
       const result = await verifyCode(normalisePhone(phone), value);
-      return result.ok ? '' : result.error;
+      if (!result.ok) return result.error;
+      if (!hasApi) return '';
+      // Signed in: fetch any account already saved on the server.
+      try {
+        remote.current = await pullAccount();
+      } catch {
+        return 'We couldn’t load your account. Try again.';
+      }
+      return '';
     },
     resend: ({phone}) => sendCode(normalisePhone(phone)),
     footnote: prototypeAuth ? 'Prototype · use code 123456' : undefined,
+  };
+  const signupCode = {
+    ...codeStep,
+    validate: async (value, values) => {
+      const problem = await codeStep.validate(value, values);
+      if (problem) return problem;
+      return remote.current ? 'There’s already an account with this number. Go back and log in.' : '';
+    },
+  };
+  const loginCode = {
+    ...codeStep,
+    validate: async (value, values) => {
+      const problem = await codeStep.validate(value, values);
+      if (problem) return problem;
+      return remote.current || accountExists(values.phone) ? '' : 'No account uses this number. Go back and create one.';
+    },
   };
   const signupSteps = [
     nameStep,
@@ -101,7 +136,7 @@ export function App() {
         : accountExists(value) ? 'There’s already an account with this number. Go back and log in.' : sendTo(value),
       input: phoneInput,
     },
-    codeStep,
+    signupCode,
     {
       key: 'reg',
       plate: true,
@@ -115,10 +150,10 @@ export function App() {
       key: 'phone',
       question: 'Welcome back. What’s your mobile number?',
       validate: value => !isUkMobile(value) ? 'Enter a UK mobile number, like 07700 900123.'
-        : accountExists(value) ? sendTo(value) : 'No account uses this number. Check it, or create an account.',
+        : hasApi || accountExists(value) ? sendTo(value) : 'No account uses this number. Check it, or create an account.',
       input: phoneInput,
     },
-    codeStep,
+    loginCode,
   ];
   const vehicleSteps = [{
     key: 'reg',
@@ -138,9 +173,12 @@ export function App() {
   }
   function login({phone}) {
     const id = normalisePhone(phone);
-    commit({...store, current: id}, `Welcome back, ${store.accounts[id].name}.`);
+    const saved = remote.current ? {...remote.current, phone: id} : store.accounts[id];
+    remote.current = null;
+    commit({...store, accounts: {...store.accounts, [id]: saved}, current: id}, `Welcome back, ${saved.name}.`);
   }
   function logout() {
+    setToken(null);
     commit({...store, current: null}, '', 'welcome');
   }
 

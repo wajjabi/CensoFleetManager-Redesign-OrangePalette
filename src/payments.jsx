@@ -121,7 +121,7 @@ export function Checkout({account, item, onBack, onCard, onPaid, onClose}) {
     setError('');
     const id = item.id || uid();
     try {
-      const {ref} = await pay({customer: account.phone, reminderId: id, amount, fee});
+      const {ref} = await pay({customer: account.phone, reminderId: id, amount, fee, description: item.category});
       const payment = {paidAt: new Date().toISOString(), amount, fee, total, ref, last4: card.last4};
       onPaid({payment, amount, id});
       setReceipt(payment);

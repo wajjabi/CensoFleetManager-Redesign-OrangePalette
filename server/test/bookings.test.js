@@ -64,3 +64,14 @@ test('admin lists and updates bookings', async () => {
   assert.equal((await request('PATCH', `/admin/bookings/${b.id}`, {token: 'admin-test', body: {status: 'teleported'}})).status, 400);
   assert.equal((await request('PATCH', '/admin/bookings/missing', {token: 'admin-test', body: {status: 'confirmed'}})).status, 404);
 });
+
+test('customers can cancel their own bookings only', async () => {
+  const {request, login} = await setup();
+  const token = await login();
+  const {body: {booking: b}} = await request('POST', '/bookings', {token, body: booking});
+  const other = await login('07700900555');
+  assert.equal((await request('POST', `/bookings/${b.id}/cancel`, {token: other})).status, 404);
+  const res = await request('POST', `/bookings/${b.id}/cancel`, {token});
+  assert.equal(res.status, 200);
+  assert.equal(res.body.booking.status, 'cancelled');
+});

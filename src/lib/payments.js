@@ -3,7 +3,8 @@
 import {uid} from '@/lib/store';
 
 const env = import.meta.env;
-export const API = (env.VITE_API_URL || '').replace(/\/$/, '');
+import {API, api} from '@/lib/api';
+export {API};
 export const STRIPE_KEY = env.VITE_STRIPE_PUBLISHABLE_KEY || '';
 export const LIVE = Boolean(API && STRIPE_KEY);
 
@@ -76,21 +77,28 @@ export function checkCard({number, expiry, cvc, postcode}) {
   return {card: {brand: cardBrand(number), last4: digits(number).slice(-4), exp: formatExpiry(expiry)}};
 }
 
+const PAY_ERRORS = {
+  card_declined: 'Your card was declined. Try another card.',
+  no_card: 'Add a card first.',
+};
 async function post(path, body) {
-  const response = await fetch(`${API}${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Payment failed. Try again.');
-  return data;
+  try {
+    return await api('POST', path, body);
+  } catch (error) {
+    if (error.data?.requiresAction) return error.data;
+    throw new Error(PAY_ERRORS[error.code] || error.message || 'Payment failed. Try again.');
+  }
 }
 
 // Real mode: server creates a SetupIntent for the customer and returns {clientSecret}.
 export const createSetupIntent = customer => post('/payments/setup-intent', {customer});
 
 // Charges the saved card. Real mode: server confirms an off-session PaymentIntent and returns {ref}.
-export async function pay({customer, reminderId, amount, fee}) {
+export async function pay({customer, reminderId, amount, fee, description}) {
   if (LIVE) {
-    const data = await post('/payments/pay', {customer, reminderId, ref: reminderId, amount, fee});
-    return {ref: data.ref || data.id};
+    const data = await post('/payments/pay', {ref: reminderId, amount, fee, description: description || 'Fleet payment'});
+    if (data.requiresAction) throw new Error('Your bank needs you to confirm this payment. Try again in a moment.');
+    return {ref: data.paymentId || data.ref || data.id};
   }
   await new Promise(resolve => setTimeout(resolve, 900));
   return {ref: `FL-${uid().slice(-8).toUpperCase()}`};

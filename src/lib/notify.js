@@ -1,3 +1,4 @@
+import {api, hasApi} from '@/lib/api';
 import {Capacitor} from '@capacitor/core';
 import {categoryOf, itemTitle} from '@/lib/categories';
 import {formatReg} from '@/lib/store';
@@ -72,16 +73,11 @@ async function reschedule(account) {
 
 // Server channels: send preferences when an API is configured, otherwise they stay on the device.
 export async function savePreferences(account) {
-  const api = import.meta.env.VITE_API_URL;
-  if (!api || !account) return false;
+  if (!hasApi || !account) return false;
   const {push, sms, email, call, lead} = notifyOf(account);
   try {
-    const response = await fetch(`${api.replace(/\/$/, '')}/notify/preferences`, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({phone: account.phone, name: account.name, email: account.email || '', channels: {push, sms, email, call}, lead}),
-    });
-    return response.ok;
+    await api('PUT', '/notify/preferences', {push, sms, email, call, lead, ...(account.email ? {emailAddress: account.email} : {})});
+    return true;
   } catch {
     return false;
   }

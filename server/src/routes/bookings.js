@@ -67,6 +67,16 @@ export function bookingRoutes({db}) {
     return c.json({ok: true, bookings: rows.map(bookingJson)});
   });
 
+  // Customers can cancel their own booking until it is under way.
+  app.post('/:id/cancel', async c => {
+    const {rows: [row]} = await db.query('SELECT * FROM bookings WHERE id = $1 AND user_id = $2', [c.req.param('id'), c.get('user').id]);
+    if (!row) throw new HttpError(404, 'not_found');
+    if (['in_progress', 'completed'].includes(row.status)) throw new HttpError(409, 'too_late', {message: 'This booking can’t be cancelled now.'});
+    if (row.status === 'cancelled') return c.json({ok: true, booking: bookingJson(row)});
+    const updated = await patchBooking(db, row.id, {status: 'cancelled'});
+    return c.json({ok: true, booking: bookingJson(updated)});
+  });
+
   return app;
 }
 

@@ -1,6 +1,5 @@
 // One-time-code auth. Talks to the API when VITE_API_URL is set; otherwise runs in prototype mode.
-const API = import.meta.env.VITE_API_URL?.replace(/\/+$/, '');
-const TOKEN_KEY = 'fleet-token';
+import {API, setToken} from '@/lib/api';
 
 export const PROTOTYPE_CODE = '123456';
 export const prototypeAuth = !API;
@@ -36,7 +35,7 @@ export async function verifyCode(phone, code) {
   try {
     const {response, data} = await post('/auth/verify', {phone, code});
     if (!response.ok || !data.ok) return {ok: false, error: data.error || 'That code isn’t right. Try again.'};
-    try { localStorage.setItem(TOKEN_KEY, data.token); } catch { /* storage unavailable */ }
+    setToken(data.token);
     return {ok: true, token: data.token};
   } catch {
     return {ok: false, error: 'We couldn’t check the code. Try again.'};
