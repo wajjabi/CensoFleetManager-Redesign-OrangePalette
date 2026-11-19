@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {normalisePhone, isUkMobile} from './lib/phone.js';
 
 const list = value => (value || '').split(',').map(s => s.trim()).filter(Boolean);
 const int = (value, fallback) => {
@@ -19,6 +20,15 @@ export function loadConfig(env = process.env, log = console) {
     log.warn('[config] DEV_OTP is ignored when NODE_ENV=production');
     devOtp = '';
   }
+  // App Review login: a fixed phone + code that works in production, for Apple's reviewers only.
+  let review = null;
+  if (env.REVIEW_PHONE || env.REVIEW_CODE) {
+    const phone = normalisePhone(env.REVIEW_PHONE);
+    const code = String(env.REVIEW_CODE || '').trim();
+    if (!isUkMobile(phone)) log.warn('[config] REVIEW_PHONE is not a UK mobile: review login disabled');
+    else if (!/^\d{6}$/.test(code)) log.warn('[config] REVIEW_CODE must be 6 digits: review login disabled');
+    else review = {phone, code};
+  }
   const [startHour, endHour] = (env.NOTIFY_HOURS || '9-20').split('-').map(Number);
   return {
     production,
@@ -27,6 +37,9 @@ export function loadConfig(env = process.env, log = console) {
     jwtSecret,
     jwtExpiresIn: env.JWT_EXPIRES_IN || '90d',
     devOtp,
+    review,
+    companyName: env.COMPANY_NAME || 'Censo Fleet Management',
+    supportEmail: env.SUPPORT_EMAIL || 'support@censofleet.co.uk',
     adminToken: env.ADMIN_TOKEN || '',
     appOrigins: ['capacitor://localhost', 'ionic://localhost', 'http://localhost', 'https://localhost', ...list(env.APP_ORIGINS)],
     twilio: {

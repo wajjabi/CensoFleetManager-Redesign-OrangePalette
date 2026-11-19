@@ -9,6 +9,8 @@ import {bookingRoutes} from './routes/bookings.js';
 import {notifyRoutes} from './routes/notify.js';
 import {adminRoutes} from './routes/admin.js';
 import {webhookRoutes} from './routes/webhooks.js';
+import {accountRoutes} from './routes/account.js';
+import {pageRoutes} from './routes/pages.js';
 
 export function createApp({db, config, services, log = console}) {
   const deps = {db, config, services, log};
@@ -40,15 +42,17 @@ export function createApp({db, config, services, log = console}) {
     }, dbOk ? 200 : 503);
   });
 
+  app.route('/', pageRoutes(deps));
   app.route('/auth', authRoutes(deps));
   app.route('/webhooks', webhookRoutes(deps));
 
   const user = requireUser(deps);
-  for (const path of ['/sync', '/sync/*', '/payments', '/payments/*', '/bookings', '/bookings/*', '/notify/*']) app.use(path, user);
+  for (const path of ['/sync', '/sync/*', '/payments', '/payments/*', '/bookings', '/bookings/*', '/notify/*', '/account']) app.use(path, user);
   app.route('/sync', syncRoutes(deps));
   app.route('/payments', paymentRoutes(deps));
   app.route('/bookings', bookingRoutes(deps));
   app.route('/notify', notifyRoutes(deps));
+  app.route('/account', accountRoutes(deps));
 
   app.use('/admin/*', requireAdmin(deps));
   app.route('/admin', adminRoutes(deps));
