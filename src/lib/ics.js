@@ -83,7 +83,7 @@ export function buildIcs(items, account, lead = account.notify?.lead ?? 7) {
     'PRODID:-//Censo//Fleet//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:Fleet',
+    'X-WR-CALNAME:Censo Fleet',
     ...items.filter(item => item.due && !item.done).flatMap(item => event(item, account, lead, now)),
     'END:VCALENDAR',
   ];

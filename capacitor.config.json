@@ -1,6 +1,6 @@
 {
   "appId": "com.censo.fleet",
-  "appName": "Fleet",
+  "appName": "Censo Fleet",
   "webDir": "dist",
   "backgroundColor": "#09090b",
   "ios": {"contentInset": "never", "backgroundColor": "#09090b"},

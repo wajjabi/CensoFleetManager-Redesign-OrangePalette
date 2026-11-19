@@ -19,6 +19,12 @@ const ordinals = ['First choice', 'Second choice', 'Third choice'];
 const statusTone = status => status === 'confirmed' ? 'text-emerald-400'
   : status === 'completed' || status === 'cancelled' ? 'text-muted-foreground' : 'text-amber-300';
 
+// '2026-11-29' or '2026-11-29 09:00' read as dates; anything else the desk typed shows as is.
+const formatSlot = slot => {
+  const match = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?$/.exec(slot || '');
+  return match ? `${displayDate(match[1])}${match[2] ? ` at ${match[2]}` : ''}` : slot;
+};
+
 // Pull confirmed slots and statuses from the booking desk when one is configured.
 export function useBookingSync(account, save) {
   const phone = account?.phone;
@@ -218,7 +224,7 @@ export function BookingDetail({account, booking, onBack, backLabel, onCancel}) {
       {confirmed && (
         <div className="mt-4">
           <List>
-            <Info label="Slot">{booking.slot && (/^\d{4}-\d{2}-\d{2}$/.test(booking.slot) ? displayDate(booking.slot) : booking.slot)}</Info>
+            <Info label="Slot">{booking.slot && formatSlot(booking.slot)}</Info>
             <Info label="Garage">{booking.garage}</Info>
             <Info label="Price">{formatMoney(booking.price) || booking.price}</Info>
             <Info label="Reference">{booking.reference}</Info>
@@ -253,7 +259,7 @@ export function BookingDetail({account, booking, onBack, backLabel, onCancel}) {
 }
 
 export function BookingRow({booking, account, showCar, onOpen}) {
-  const when = booking.slot ? (/^\d{4}-\d{2}-\d{2}$/.test(booking.slot) ? displayDate(booking.slot) : booking.slot)
+  const when = booking.slot ? formatSlot(booking.slot)
     : booking.first ? 'First available' : booking.dates.map(displayDate).join(' · ');
   const meta = [showCar && formatReg(account.cars[booking.car]?.reg || ''), when].filter(Boolean).join(' · ');
   return (

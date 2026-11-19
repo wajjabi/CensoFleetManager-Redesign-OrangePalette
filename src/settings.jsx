@@ -1,6 +1,7 @@
 import {useState} from 'react';
-import {BellRing, CalendarPlus, LogOut, Mail, MessageSquareText, Phone} from 'lucide-react';
+import {BellRing, CalendarPlus, LogOut, Trash2, Mail, MessageSquareText, Phone} from 'lucide-react';
 import {List, Row, Section} from '@/components/parts';
+import {Button} from '@/components/ui/button';
 import {FormRow, SelectRow, activeItems, inlineInput} from '@/car';
 import {exportIcs} from '@/lib/ics';
 import {PaymentMethod} from '@/payments';
@@ -36,11 +37,13 @@ const channels = [
   {key: 'call', label: 'Phone call', icon: Phone},
 ];
 
-export function Account({account, onChange, onToast, logout}) {
+export function Account({account, onChange, onToast, logout, onDelete}) {
   const notify = notifyOf(account);
   const [name, setName] = useState(account.name || '');
   const [email, setEmail] = useState(account.email || '');
   const upcoming = activeItems(account).filter(item => item.due);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   function update(changes) {
     const next = {...account, ...changes};
@@ -49,7 +52,7 @@ export function Account({account, onChange, onToast, logout}) {
   }
   async function toggle(key, value) {
     if (key === 'push' && value && !(await requestPushPermission())) {
-      onToast('Notifications are off for Fleet in your phone’s settings.');
+      onToast('Notifications are off for Censo Fleet in your phone’s settings.');
       return;
     }
     update({notify: {...notify, [key]: value}});
@@ -135,6 +138,30 @@ export function Account({account, onChange, onToast, logout}) {
             <LogOut className="size-[18px]" aria-hidden="true" />Log out
           </button>
         </List>
+      </div>
+
+      <div className="mt-4">
+        {confirming ? (
+          <div className="rounded-2xl border border-destructive/30 bg-destructive/[0.06] p-4">
+            <p className="text-[15px] font-medium">Delete your account?</p>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">Your cars, reminders, bookings and documents are removed for good.</p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <Button type="button" variant="ghost" className="h-11 rounded-xl" disabled={deleting} onClick={() => setConfirming(false)}>Cancel</Button>
+              <Button
+                type="button"
+                className="h-11 rounded-xl bg-destructive text-white hover:bg-destructive/90"
+                disabled={deleting}
+                onClick={async () => { setDeleting(true); if (!(await onDelete())) setDeleting(false); }}
+              >
+                {deleting ? 'Deleting…' : 'Delete'}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setConfirming(true)} className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[13px] text-muted-foreground transition-colors duration-200 hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none">
+            <Trash2 className="size-4" aria-hidden="true" />Delete account
+          </button>
+        )}
       </div>
     </>
   );

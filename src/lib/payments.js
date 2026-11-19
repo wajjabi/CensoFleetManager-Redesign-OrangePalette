@@ -96,7 +96,7 @@ export const createSetupIntent = customer => post('/payments/setup-intent', {cus
 // Charges the saved card. Real mode: server confirms an off-session PaymentIntent and returns {ref}.
 export async function pay({customer, reminderId, amount, fee, description}) {
   if (LIVE) {
-    const data = await post('/payments/pay', {ref: reminderId, amount, fee, description: description || 'Fleet payment'});
+    const data = await post('/payments/pay', {ref: reminderId, amount, fee, description: description || 'Censo Fleet payment'});
     if (data.requiresAction) throw new Error('Your bank needs you to confirm this payment. Try again in a moment.');
     return {ref: data.paymentId || data.ref || data.id};
   }

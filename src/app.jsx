@@ -2,33 +2,30 @@ import {useEffect, useRef, useState} from 'react';
 import {AnimatePresence, MotionConfig, motion} from 'motion/react';
 import {Camera, CircleCheck, CircleUserRound, House, Plus, ScanLine} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {AddRow, List, PageHeader, Plate, Section, SectionAction} from '@/components/parts';
-import {CarPage, Documents, ItemEditor, ItemRow, activeItems, blankItem, today} from '@/car';
-import {Setup, SetupCard} from '@/setup';
+import {PageHeader} from '@/components/parts';
+import {CarPage, Documents, ItemEditor, blankItem, today} from '@/car';
+import {Setup} from '@/setup';
+import {Dashboard} from '@/home';
 import {Account} from '@/settings';
 import {syncNotifications} from '@/lib/notify';
 import {Checkout} from '@/payments';
 import {BookingDetail, BookingRequest, BookingsSection, useBookingSync} from '@/booking';
 import {sendBooking, sendCancel} from '@/lib/bookings';
 import {estimateTyreChange} from '@/lib/tyres';
-import {StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
+import {StepFlow, Welcome, ease, nameStep, phoneInput, regInput} from '@/flow';
 import {prototypeAuth, sendCode, verifyCode} from '@/lib/auth';
-import {hasApi, setToken} from '@/lib/api';
+import {api, getToken, hasApi, setToken} from '@/lib/api';
 import {pullAccount, pushAccount} from '@/lib/sync';
 import {categoryOf, isNotice} from '@/lib/categories';
 import {deleteFile, saveFile} from '@/lib/files';
 import {
-  addMonths, dateIn, daysUntil, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
+  addMonths, dateIn, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
   uid, writeStore,
 } from '@/lib/store';
 import {cn} from '@/lib/utils';
 
 const newNotice = {category: 'Parking notice', car: 0, detail: '', due: '', nextAction: 'Pay'};
 const validReg = value => /^[A-Z0-9]{2,8}$/.test(normaliseReg(value));
-const greeting = () => {
-  const hour = new Date().getHours();
-  return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-};
 
 export function App() {
   const [store, setStore] = useState(readStore);
@@ -177,6 +174,22 @@ export function App() {
     remote.current = null;
     commit({...store, accounts: {...store.accounts, [id]: saved}, current: id}, `Welcome back, ${saved.name}.`);
   }
+  async function deleteAccount() {
+    if (hasApi && getToken()) {
+      try {
+        await api('DELETE', '/account');
+      } catch {
+        setToast('Couldn’t delete your account. Check your connection and try again.');
+        return false;
+      }
+    }
+    await Promise.all((account.documents || []).map(doc => deleteFile(doc.id).catch(() => {})));
+    const accounts = {...store.accounts};
+    delete accounts[store.current];
+    setToken(null);
+    commit({accounts, current: null}, 'Your account has been deleted.', 'welcome');
+    return true;
+  }
   function logout() {
     setToken(null);
     commit({...store, current: null}, '', 'welcome');
@@ -266,7 +279,7 @@ export function App() {
     if (!categoryOf(entry.category).custom) delete entry.title;
     const reminders = notice.index === undefined ? [...account.reminders, entry]
       : account.reminders.map((item, index) => index === notice.index ? entry : item);
-    updateAccount({reminders}, isNotice(entry) ? 'Notice saved. Fleet set the reminder for you.' : 'Saved. Fleet will remind you before it’s due.', after());
+    updateAccount({reminders}, isNotice(entry) ? 'Notice saved. We’ll remind you before it’s due.' : 'Saved. We’ll remind you before it’s due.', after());
   }
   function complete(index) {
     const item = account.reminders[index];
@@ -334,13 +347,13 @@ export function App() {
   } else {
     screen = (
       <AppFrame page={page} back={back} go={go}>
-        {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} openSetup={openSetup} logout={logout} bookings={<BookingsSection account={account} onOpen={id => openBooking({id})} />} />}
+        {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} openSetup={openSetup} newItem={newItem} openBooking={id => openBooking({id})} />}
         {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} openSetup={openSetup} bookings={<BookingsSection account={account} carIndex={carIndex} onOpen={id => openBooking({id})} onBook={() => openBooking({draft: {car: carIndex, types: ['Service']}})} />} />}
         {page === 'book' && booking?.draft && <BookingRequest account={account} draft={booking.draft} onBack={() => go(booking.from)} onSubmit={requestBooking} />}
         {page === 'booking' && viewing && <BookingDetail account={account} booking={viewing} backLabel={booking.from === 'dashboard' ? 'Home' : formatReg(account.cars[viewing.car]?.reg || '')} onBack={() => go(booking.from)} onCancel={cancelBooking} />}
         {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}
         {page === 'scan' && <Scan go={go} openNotice={openNotice} />}
-        {page === 'account' && <Account key={store.current} account={account} onChange={changes => save(() => changes)} onToast={setToast} logout={logout} />}
+        {page === 'account' && <Account key={store.current} account={account} onChange={changes => save(() => changes)} onToast={setToast} logout={logout} onDelete={deleteAccount} />}
         {page === 'review' && notice && <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} onPay={() => go('checkout')} onBook={draft => openBooking({draft})} />}
         {page === 'checkout' && notice && <Checkout key={notice.index} account={account} item={notice} onBack={() => go('review')} onCard={card => save(() => ({card}))} onPaid={result => payItem(notice.index, result)} onClose={() => go(after())} />}
       </AppFrame>
@@ -415,65 +428,6 @@ function AppFrame({page, back, go, children}) {
         </div>
       </nav>
     </div>
-  );
-}
-
-function Dashboard({account, go, openItem, openCar, openSetup, logout, bookings}) {
-  const active = activeItems(account);
-  const tickets = active.filter(isNotice);
-  const deadlines = active.filter(item => !isNotice(item));
-  const overdue = tickets.filter(item => daysUntil(item.due) < 0).length;
-
-  return (
-    <>
-      <div className="flex h-14 items-center justify-between">
-        <Wordmark />
-      </div>
-
-      <h1 className="mt-6 text-[2rem] leading-[1.12] font-semibold tracking-[-0.03em] text-balance">
-        {greeting()}{account.name ? `, ${account.name}` : ''}.
-      </h1>
-      {tickets.length > 0 && (
-        <p className="mt-2 text-[15px] text-muted-foreground">
-          {tickets.length} {tickets.length === 1 ? 'notice needs' : 'notices need'} attention{overdue ? `, ${overdue} overdue` : ''}.
-        </p>
-      )}
-
-      {account.cars.map((car, index) => <SetupCard key={car.reg} car={car} onOpen={() => openSetup(index)} />)}
-
-      <Section title="Tickets & fines">
-        <List>
-          {tickets.map(item => <ItemRow key={item.index} item={item} account={account} showCar={account.cars.length > 1} onOpen={openItem} />)}
-          <AddRow icon={Camera} onClick={() => go('scan')}>Scan a notice</AddRow>
-        </List>
-      </Section>
-
-      {bookings}
-
-      <Section title="Vehicles" action={<SectionAction icon={Plus} onClick={() => go('vehicle')}>Add</SectionAction>}>
-        <div className="flex flex-wrap gap-2.5">
-          {account.cars.map((car, index) => (
-            <button
-              key={car.reg}
-              type="button"
-              onClick={() => openCar(index)}
-              aria-label={`Open ${car.reg}`}
-              className="cursor-pointer rounded-md transition-opacity duration-200 hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none active:opacity-80"
-            >
-              <Plate reg={car.reg} />
-            </button>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="Upcoming">
-        {deadlines.length ? (
-          <List>
-            {deadlines.slice(0, 8).map(item => <ItemRow key={item.index} item={item} account={account} showCar onOpen={openItem} />)}
-          </List>
-        ) : <p className="text-[15px] text-muted-foreground">No upcoming deadlines.</p>}
-      </Section>
-    </>
   );
 }
 
