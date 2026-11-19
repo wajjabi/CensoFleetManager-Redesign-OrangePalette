@@ -1,6 +1,6 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {AnimatePresence, motion} from 'motion/react';
-import {ArrowRight, ChevronLeft, CircleAlert} from 'lucide-react';
+import {ArrowRight, ChevronLeft, CircleAlert, LoaderCircle} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {TextureButton} from '@/components/ui/texture-button';
@@ -55,30 +55,150 @@ export function FieldError({id, error}) {
   );
 }
 
-// One question per screen. Steps: {key, question, hint, validate(value) => error string, input, plate?}
+const CODE_LENGTH = 6;
+
+// Six single-digit boxes. Auto-advances, backspace steps back, a pasted code fills every box.
+export function CodeField({id, value, onChange, error, disabled, ...props}) {
+  const refs = useRef([]);
+  const digits = Array.from({length: CODE_LENGTH}, (_, i) => value[i] || '');
+
+  useEffect(() => {
+    if (!value) refs.current[0]?.focus();
+  }, [value]);
+
+  function fill(start, text) {
+    const incoming = text.replace(/\D/g, '');
+    if (!incoming) return;
+    const next = (value.slice(0, start) + incoming).slice(0, CODE_LENGTH);
+    onChange(next);
+    refs.current[Math.min(next.length, CODE_LENGTH - 1)]?.focus();
+  }
+
+  return (
+    <div className="grid grid-cols-6 gap-2" role="group" {...props}>
+      {digits.map((digit, i) => (
+        <input
+          key={i}
+          ref={node => { refs.current[i] = node; }}
+          id={i === 0 ? id : undefined}
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete={i === 0 ? 'one-time-code' : 'off'}
+          autoFocus={i === 0}
+          maxLength={i === 0 ? CODE_LENGTH : 1}
+          value={digit}
+          disabled={disabled}
+          aria-label={`Digit ${i + 1}`}
+          aria-invalid={Boolean(error)}
+          onFocus={event => event.target.select()}
+          onChange={event => {
+            const text = event.target.value;
+            if (!text) {
+              onChange(value.slice(0, i));
+              return;
+            }
+            fill(Math.min(i, value.length), text.length === 2 && digit ? text.replace(digit, '') || digit : text);
+          }}
+          onPaste={event => {
+            event.preventDefault();
+            fill(0, event.clipboardData.getData('text'));
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Backspace' && !digit && i > 0) {
+              event.preventDefault();
+              onChange(value.slice(0, i - 1));
+              refs.current[i - 1]?.focus();
+            } else if (event.key === 'ArrowLeft' && i > 0) {
+              refs.current[i - 1]?.focus();
+            } else if (event.key === 'ArrowRight' && i < value.length && i < CODE_LENGTH - 1) {
+              refs.current[i + 1]?.focus();
+            }
+          }}
+          className={cn(
+            'h-16 w-full min-w-0 rounded-xl border border-input bg-card text-center text-[1.75rem] font-semibold tabular-nums outline-none transition-shadow focus:ring-[3px] focus:ring-ring/70 disabled:opacity-60',
+            error && 'border-destructive ring-1 ring-destructive',
+          )}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ResendCode({onResend, onError}) {
+  const [seconds, setSeconds] = useState(30);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (seconds <= 0) return;
+    const timer = setTimeout(() => setSeconds(seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [seconds]);
+
+  async function resend() {
+    setSending(true);
+    try {
+      await onResend();
+      setSeconds(30);
+    } catch (problem) {
+      onError(problem?.message || 'We couldn’t send a code. Try again.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return seconds > 0 ? (
+    <p className="text-sm tabular-nums text-muted-foreground">Resend code in 0:{String(seconds).padStart(2, '0')}</p>
+  ) : (
+    <button type="button" onClick={resend} disabled={sending} className="cursor-pointer text-sm font-medium text-foreground underline-offset-4 hover:underline disabled:opacity-60">
+      Resend code
+    </button>
+  );
+}
+
+// One question per screen. Steps: {key, question, hint, validate(value, values) => error string (or a promise of one), input, plate?}
+// Code steps: {kind: 'code', resend(values), footnote} — submit automatically once all six digits are in.
 export function StepFlow({steps, onComplete, onExit, finishLabel = 'Continue', footnote}) {
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(1);
   const [values, setValues] = useState(() => Object.fromEntries(steps.map(step => [step.key, ''])));
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const step = steps[index];
   const last = index === steps.length - 1;
   const multi = steps.length > 1;
+  const code = step.kind === 'code';
 
-  function submit(event) {
-    event.preventDefault();
-    const problem = step.validate(values[step.key]);
+  async function advance(current) {
+    if (busy) return;
+    let problem = step.validate(current[step.key], current);
+    if (problem && typeof problem.then === 'function') {
+      setBusy(true);
+      try {
+        problem = await problem;
+      } catch (failure) {
+        problem = failure?.message || 'Something went wrong. Try again.';
+      } finally {
+        setBusy(false);
+      }
+    }
     if (problem) {
       setError(problem);
+      if (code) setValues({...current, [step.key]: ''});
       return;
     }
     setError('');
     if (last) {
-      onComplete(values);
+      onComplete(current);
       return;
     }
     setDirection(1);
     setIndex(index + 1);
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    advance(values);
   }
 
   function back() {
@@ -87,8 +207,11 @@ export function StepFlow({steps, onComplete, onExit, finishLabel = 'Continue', f
       onExit?.();
       return;
     }
+    // Step back past a code screen to the field it verified; a fresh code is sent from there.
+    const target = steps[index - 1].kind === 'code' && index > 1 ? index - 2 : index - 1;
+    setValues(current => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, steps.find(item => item.key === key)?.kind === 'code' ? '' : value])));
     setDirection(-1);
-    setIndex(index - 1);
+    setIndex(target);
   }
 
   const field = {
@@ -150,7 +273,22 @@ export function StepFlow({steps, onComplete, onExit, finishLabel = 'Continue', f
             {step.hint && <p id={`${step.key}-hint`} className="mt-3 text-[15px] leading-relaxed text-pretty text-muted-foreground">{step.hint}</p>}
 
             <div className="mt-9">
-              {step.plate ? <PlateField {...field} error={error} /> : (
+              {code ? (
+                <CodeField
+                  id={step.key}
+                  value={values[step.key]}
+                  error={error}
+                  disabled={busy}
+                  aria-labelledby={`${step.key}-question`}
+                  aria-describedby={error ? `${step.key}-error` : undefined}
+                  onChange={value => {
+                    setError('');
+                    const next = {...values, [step.key]: value};
+                    setValues(next);
+                    if (value.length === CODE_LENGTH) advance(next);
+                  }}
+                />
+              ) : step.plate ? <PlateField {...field} error={error} /> : (
                 <Input
                   {...field}
                   aria-invalid={Boolean(error)}
@@ -158,16 +296,17 @@ export function StepFlow({steps, onComplete, onExit, finishLabel = 'Continue', f
                 />
               )}
               <FieldError id={`${step.key}-error`} error={error} />
+              {code && step.resend && <ResendCode onResend={() => step.resend(values)} onError={setError} />}
             </div>
           </motion.div>
         </AnimatePresence>
 
         <div className="mt-auto pt-8">
-          <PrimaryButton type="submit">
+          <PrimaryButton type="submit" disabled={busy} aria-busy={busy}>
             <span className="font-semibold">{last ? finishLabel : 'Continue'}</span>
-            <ArrowRight className="size-4" aria-hidden="true" />
+            {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <ArrowRight className="size-4" aria-hidden="true" />}
           </PrimaryButton>
-          {footnote && <p className="mt-4 text-center text-xs text-muted-foreground">{footnote}</p>}
+          {(step.footnote ?? footnote) && <p className="mt-4 text-center text-xs text-muted-foreground">{step.footnote ?? footnote}</p>}
         </div>
       </form>
     </div>
