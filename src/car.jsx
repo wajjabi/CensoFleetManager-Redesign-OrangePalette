@@ -7,6 +7,7 @@ import {PrimaryButton} from '@/flow';
 import {categories, categoryOf, documentTypes, groups, itemTitle, repeatOptions} from '@/lib/categories';
 import {loadFile} from '@/lib/files';
 import {exportIcs} from '@/lib/ics';
+import {paidOn} from '@/lib/payments';
 import {annualMiles, formatMiles, treadOf} from '@/lib/tyres';
 import {SetupCard} from '@/setup';
 import {addMonths, dateIn, daysUntil, displayDate, formatMoney, formatReg, relativeDays} from '@/lib/store';
@@ -248,7 +249,7 @@ export function DateRow({label, id, value, onChange, error, placeholder = 'Choos
   );
 }
 
-export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete}) {
+export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete, onPay}) {
   const existing = item.index !== undefined;
   const [categoryId, setCategoryId] = useState(item.category);
   const [car, setCar] = useState(Number(item.car) || 0);
@@ -278,12 +279,13 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
 
   const nextDue = repeat > 0 && item.due ? addMonths(item.due, repeat) : '';
   const showAmount = category.amount || category.notice;
+  const canPay = onPay && existing && !item.done && categoryOf(item.category).group === 'fines';
   return (
     <>
       <PageHeader onBack={onBack} title={existing ? itemTitle(item) : category.notice ? 'Review notice' : category.label}>
         <span className="mt-4 flex size-12 items-center justify-center rounded-2xl bg-secondary"><Icon className="size-[22px]" aria-hidden="true" /></span>
       </PageHeader>
-      {item.done && <p className="mt-2 text-[15px] text-muted-foreground">Completed {displayDate(item.lastDone || item.due)}</p>}
+      {item.done && <p className="mt-2 text-[15px] text-muted-foreground">{item.payment ? `Paid ${formatMoney(item.payment.total)} on ${paidOn(item.payment)}` : `Completed ${displayDate(item.lastDone || item.due)}`}</p>}
       {photo && <img className="mt-6 max-h-64 w-full rounded-2xl border border-border bg-card object-contain" src={photo} alt="Photo of the notice" />}
 
       <form className="mt-8" onSubmit={submit} noValidate>
@@ -337,7 +339,10 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
         </div>
 
         <div className="mt-8 grid gap-3">
-          <PrimaryButton type="submit"><span className="font-semibold">{existing ? 'Save changes' : 'Save'}</span></PrimaryButton>
+          {canPay && <PrimaryButton type="button" onClick={() => onPay(item)}><span className="font-semibold">Pay now</span></PrimaryButton>}
+          {canPay
+            ? <Button type="submit" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium">Save changes</Button>
+            : <PrimaryButton type="submit"><span className="font-semibold">{existing ? 'Save changes' : 'Save'}</span></PrimaryButton>}
           {existing && !item.done && (
             <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => onDone(item.index)}>
               <Check className="size-4" aria-hidden="true" />

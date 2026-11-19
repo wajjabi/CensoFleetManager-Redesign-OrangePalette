@@ -3,6 +3,7 @@ import {BellRing, CalendarPlus, LogOut, Mail, MessageSquareText, Phone} from 'lu
 import {List, Row, Section} from '@/components/parts';
 import {FormRow, SelectRow, activeItems, inlineInput} from '@/car';
 import {exportIcs} from '@/lib/ics';
+import {PaymentMethod} from '@/payments';
 import {leadOptions, notifyOf, requestPushPermission, savePreferences} from '@/lib/notify';
 import {formatPhone} from '@/lib/store';
 import {cn} from '@/lib/utils';
@@ -96,6 +97,10 @@ export function Account({account, onChange, onToast, logout}) {
             />
           </FormRow>
         </List>
+      </Section>
+
+      <Section title="Payment card">
+        <PaymentMethod card={account.card} customer={account.phone} onChange={card => onChange({card})} />
       </Section>
 
       <Section title="Notifications">
