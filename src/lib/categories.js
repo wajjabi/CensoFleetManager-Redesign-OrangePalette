@@ -59,5 +59,5 @@ export const repeatLabel = months => repeatOptions.find(option => option.value =
 
 export const documentTypes = [
   'V5C logbook', 'Insurance certificate', 'MOT certificate', 'Service history', 'Parking permit',
-  'Finance agreement', 'Driving licence', 'Warranty', 'Receipt', 'Ticket or notice', 'Other',
+  'Finance agreement', 'Driving licence', 'Warranty', 'Receipt', 'Ticket or notice', 'Tyre photo', 'Other',
 ];

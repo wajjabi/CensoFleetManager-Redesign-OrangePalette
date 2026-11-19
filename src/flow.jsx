@@ -12,7 +12,6 @@ export const ease = [0.22, 1, 0.36, 1];
 export const nameStep = {
   key: 'name',
   question: 'What should we call you?',
-  hint: 'Your full name, as it appears on your licence.',
   validate: value => value.trim().length >= 2 ? '' : 'Enter your name.',
   input: {type: 'text', autoComplete: 'name', autoCapitalize: 'words', placeholder: 'Full name', maxLength: 80, spellCheck: false},
 };
@@ -103,7 +102,7 @@ export function StepFlow({steps, onComplete, onExit, finishLabel = 'Continue', f
       setValues({...values, [step.key]: step.plate ? event.target.value.toUpperCase() : event.target.value});
     },
     'aria-labelledby': `${step.key}-question`,
-    'aria-describedby': error ? `${step.key}-error` : `${step.key}-hint`,
+    'aria-describedby': error ? `${step.key}-error` : step.hint ? `${step.key}-hint` : undefined,
   };
 
   return (
@@ -148,7 +147,7 @@ export function StepFlow({steps, onComplete, onExit, finishLabel = 'Continue', f
               duration={0.45}
               className={cn('text-[2rem] leading-[1.12] font-semibold tracking-[-0.03em] text-balance', multi && 'mt-3')}
             />
-            <p id={`${step.key}-hint`} className="mt-3 text-[15px] leading-relaxed text-pretty text-muted-foreground">{step.hint}</p>
+            {step.hint && <p id={`${step.key}-hint`} className="mt-3 text-[15px] leading-relaxed text-pretty text-muted-foreground">{step.hint}</p>}
 
             <div className="mt-9">
               {step.plate ? <PlateField {...field} error={error} /> : (

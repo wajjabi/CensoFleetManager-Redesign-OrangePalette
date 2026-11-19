@@ -1,11 +1,13 @@
 import {useEffect, useRef, useState} from 'react';
-import {CalendarDays, Camera, Check, ChevronsUpDown, FileImage, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
+import {CalendarDays, Camera, Check, ChevronsUpDown, CircleDot, FileImage, Gauge, RefreshCw, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {AddRow, Field, List, PageHeader, Plate, Row, Section, SectionAction, selectClass} from '@/components/parts';
 import {PrimaryButton} from '@/flow';
 import {categories, categoryOf, documentTypes, groups, itemTitle, repeatOptions} from '@/lib/categories';
 import {loadFile} from '@/lib/files';
+import {annualMiles, formatMiles, treadOf} from '@/lib/tyres';
+import {SetupCard} from '@/setup';
 import {addMonths, dateIn, daysUntil, displayDate, formatMoney, formatReg, relativeDays} from '@/lib/store';
 import {cn} from '@/lib/utils';
 
@@ -71,7 +73,43 @@ function Chips({items, onPick}) {
   );
 }
 
-export function CarPage({account, carIndex, go, openItem, newItem, openDocs}) {
+function TyrePhoto({id}) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    let made = '';
+    loadFile(id).then(blob => { if (blob) { made = URL.createObjectURL(blob); setUrl(made); } }).catch(() => {});
+    return () => { if (made) URL.revokeObjectURL(made); };
+  }, [id]);
+  return url ? <img src={url} alt="Tyre" className="size-10 shrink-0 rounded-lg object-cover" /> : null;
+}
+
+function TyresSection({car, items, onUpdate, onOpen}) {
+  const change = items.find(item => item.category === 'Tyre change');
+  const tread = treadOf(car.tyres?.tread);
+  const miles = annualMiles(car.mileage);
+  const known = tread || miles || car.tyres?.photo;
+  return (
+    <Section title="Tyres" action={known && <SectionAction icon={RefreshCw} onClick={onUpdate}>Update</SectionAction>}>
+      <List>
+        {known ? (
+          <>
+            <Row
+              icon={CircleDot}
+              tone={toneFor(change?.due)}
+              title={tread ? tread.label : 'Tread not checked'}
+              meta={[miles && formatMiles(miles), car.tyres?.checked && `Checked ${displayDate(car.tyres.checked)}`].filter(Boolean).join(' · ') || 'Add your mileage for an estimate'}
+              trailing={car.tyres?.photo && <TyrePhoto id={car.tyres.photo} />}
+            />
+            {change && <ItemRow item={change} account={{cars: [car]}} onOpen={onOpen} />}
+            {!change && tread && !miles && <AddRow icon={Gauge} onClick={onUpdate}>Add mileage to estimate a change date</AddRow>}
+          </>
+        ) : <AddRow icon={CircleDot} onClick={onUpdate}>Check your tyres</AddRow>}
+      </List>
+    </Section>
+  );
+}
+
+export function CarPage({account, carIndex, go, openItem, newItem, openDocs, openSetup}) {
   const car = account.cars[carIndex];
   const items = activeItems(account).filter(item => item.car === carIndex);
   const done = account.reminders.map((item, index) => ({...item, index}))
@@ -89,6 +127,8 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs}) {
       <PageHeader onBack={() => go('dashboard')} backLabel="Home" title="Everything for this car">
         <Plate reg={car.reg} className="mt-4 h-11 [&>span:last-child]:px-3.5 [&>span:last-child]:text-[22px]" />
       </PageHeader>
+
+      <SetupCard car={car} onOpen={() => openSetup(carIndex)} />
 
       <div className="mt-6 grid grid-cols-3 gap-2.5">
         <Stat label="Overdue" value={overdue} tone={overdue ? 'urgent' : undefined} />
@@ -121,6 +161,8 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs}) {
           </Section>
         );
       })}
+
+      <TyresSection car={car} items={items} onUpdate={() => openSetup(carIndex, ['mileage', 'tyres'])} onOpen={openItem} />
 
       <Section title="Something else?">
         <List>
@@ -158,7 +200,7 @@ const detailLabel = category => category.notice ? 'Reference'
     : category.group === 'payments' ? 'Provider' : 'Notes';
 const nextActions = ['Review notice', 'Pay', 'Challenge', 'Respond to notice', 'Pay fixed penalty', 'Other'];
 
-function FormRow({label, htmlFor, children, onClick}) {
+export function FormRow({label, htmlFor, children, onClick}) {
   return (
     <div
       onClick={onClick}
@@ -171,7 +213,7 @@ function FormRow({label, htmlFor, children, onClick}) {
 }
 
 // A native select laid invisibly over a styled value, so phones get their own picker.
-function SelectRow({label, id, display, value, onChange, name, children}) {
+export function SelectRow({label, id, display, value, onChange, name, children}) {
   return (
     <FormRow label={label} htmlFor={id}>
       <span className="truncate">{display}</span>
@@ -181,7 +223,28 @@ function SelectRow({label, id, display, value, onChange, name, children}) {
   );
 }
 
-const inlineInput = 'w-full min-w-0 bg-transparent text-right text-[15px] text-foreground outline-none placeholder:text-muted-foreground/60';
+export const inlineInput = 'w-full min-w-0 bg-transparent text-right text-[15px] text-foreground outline-none placeholder:text-muted-foreground/60';
+
+export function DateRow({label, id, value, onChange, error, placeholder = 'Choose'}) {
+  const ref = useRef(null);
+  const open = () => { try { ref.current.showPicker(); } catch { ref.current.focus(); } };
+  return (
+    <FormRow label={label} htmlFor={id} onClick={open}>
+      <span className={cn('truncate', value ? 'text-foreground' : error ? 'text-destructive' : '')}>{value ? displayDate(value) : placeholder}</span>
+      <CalendarDays className="size-4 shrink-0 opacity-60" aria-hidden="true" />
+      <input
+        ref={ref}
+        id={id}
+        type="date"
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        aria-invalid={Boolean(error)}
+        className="pointer-events-none absolute right-4 bottom-0 h-px w-px opacity-0 [color-scheme:dark]"
+        tabIndex={-1}
+      />
+    </FormRow>
+  );
+}
 
 export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete}) {
   const existing = item.index !== undefined;
@@ -191,16 +254,12 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
   const [repeat, setRepeat] = useState(Number(item.repeat ?? categoryOf(item.category).repeat ?? 0));
   const [nextAction, setNextAction] = useState(item.nextAction || '');
   const [dueError, setDueError] = useState('');
-  const dateRef = useRef(null);
   const category = categoryOf(categoryId);
   const Icon = category.icon;
 
   function changeCategory(id) {
     setCategoryId(id);
     if (!existing) setRepeat(categoryOf(id).repeat ?? 0);
-  }
-  function pickDate() {
-    try { dateRef.current.showPicker(); } catch { dateRef.current.focus(); }
   }
   function submit(event) {
     event.preventDefault();
@@ -246,20 +305,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
 
         <div className="mt-4">
           <List>
-            <FormRow label={dateLabel(category)} htmlFor="due" onClick={pickDate}>
-              <span className={cn('truncate', due ? 'text-foreground' : dueError ? 'text-destructive' : '')}>{due ? displayDate(due) : 'Choose'}</span>
-              <CalendarDays className="size-4 shrink-0 opacity-60" aria-hidden="true" />
-              <input
-                ref={dateRef}
-                id="due"
-                type="date"
-                value={due}
-                onChange={event => { setDue(event.target.value); setDueError(''); }}
-                aria-invalid={Boolean(dueError)}
-                className="pointer-events-none absolute right-4 bottom-0 h-px w-px opacity-0 [color-scheme:dark]"
-                tabIndex={-1}
-              />
-            </FormRow>
+            <DateRow label={dateLabel(category)} id="due" value={due} error={dueError} onChange={value => { setDue(value); setDueError(''); }} />
             {!category.notice && (
               <SelectRow label="Repeats" id="repeat" display={repeatOptions.find(option => option.value === repeat)?.label} value={repeat} onChange={event => setRepeat(Number(event.target.value))}>
                 {repeatOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}

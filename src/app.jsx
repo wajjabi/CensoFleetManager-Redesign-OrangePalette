@@ -4,12 +4,14 @@ import {Camera, CircleCheck, House, LogOut, Plus, ScanLine} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {AddRow, List, PageHeader, Plate, Section, SectionAction} from '@/components/parts';
 import {CarPage, Documents, ItemEditor, ItemRow, activeItems, blankItem, today} from '@/car';
+import {Setup, SetupCard} from '@/setup';
+import {estimateTyreChange} from '@/lib/tyres';
 import {StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
 import {categoryOf, isNotice} from '@/lib/categories';
 import {deleteFile, saveFile} from '@/lib/files';
 import {
   addMonths, dateIn, daysUntil, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
-  sampleMot, uid, writeStore,
+  uid, writeStore,
 } from '@/lib/store';
 import {cn} from '@/lib/utils';
 
@@ -28,6 +30,7 @@ export function App() {
   const [carIndex, setCarIndex] = useState(0);
   const [docFocus, setDocFocus] = useState(null);
   const [back, setBack] = useState('dashboard');
+  const [setupOnly, setSetupOnly] = useState(null);
   const [photo, setPhoto] = useState('');
   const [toast, setToast] = useState('');
 
@@ -62,7 +65,6 @@ export function App() {
     {
       key: 'phone',
       question: 'What’s your mobile number?',
-      hint: 'You’ll use it to log in. We’ll text you before a deadline.',
       validate: value => !isUkMobile(value) ? 'Enter a UK mobile number, like 07700 900123.'
         : accountExists(value) ? 'There’s already an account with this number. Go back and log in.' : '',
       input: phoneInput,
@@ -71,7 +73,6 @@ export function App() {
       key: 'reg',
       plate: true,
       question: 'And your vehicle registration?',
-      hint: 'It’s on your number plate and V5C logbook.',
       validate: value => validReg(value) ? '' : 'Enter a registration, like AB12 CDE.',
       input: regInput,
     },
@@ -79,7 +80,6 @@ export function App() {
   const loginSteps = [{
     key: 'phone',
     question: 'Welcome back. What’s your mobile number?',
-    hint: 'Use the number you signed up with.',
     validate: value => !isUkMobile(value) ? 'Enter a UK mobile number, like 07700 900123.'
       : accountExists(value) ? '' : 'No account uses this number. Check it, or create an account.',
     input: phoneInput,
@@ -88,7 +88,6 @@ export function App() {
     key: 'reg',
     plate: true,
     question: 'Add a vehicle',
-    hint: 'Enter the registration. Fleet will add a sample MOT reminder.',
     validate: value => !validReg(value) ? 'Enter a registration, like AB12 CDE.'
       : account?.cars.some(car => car.reg === normaliseReg(value)) ? 'This vehicle is already on your account.' : '',
     input: regInput,
@@ -96,8 +95,10 @@ export function App() {
 
   function signup({name, phone, reg}) {
     const id = normalisePhone(phone);
-    const created = {name: name.trim().split(/\s+/)[0], phone: id, cars: [{reg: normaliseReg(reg)}], reminders: [sampleMot(0)]};
-    commit({accounts: {...store.accounts, [id]: created}, current: id}, 'Welcome to Fleet. We added a sample MOT reminder.');
+    const created = {name: name.trim().split(/\s+/)[0], phone: id, cars: [{reg: normaliseReg(reg)}], reminders: []};
+    setCarIndex(0);
+    setSetupOnly(null);
+    commit({accounts: {...store.accounts, [id]: created}, current: id}, '', 'setup');
   }
   function login({phone}) {
     const id = normalisePhone(phone);
@@ -109,10 +110,63 @@ export function App() {
 
   // Vehicles and notices
   function addVehicle({reg}) {
-    updateAccount({
-      cars: [...account.cars, {reg: normaliseReg(reg)}],
-      reminders: [...account.reminders, sampleMot(account.cars.length)],
-    }, 'Vehicle added with a sample MOT reminder.');
+    setCarIndex(account.cars.length);
+    setSetupOnly(null);
+    updateAccount({cars: [...account.cars, {reg: normaliseReg(reg)}]}, '', 'setup');
+  }
+
+  // Setup answers save as they go, without leaving the flow.
+  function save(change) {
+    setStore(current => {
+      const id = current.current;
+      const next = {...current, accounts: {...current.accounts, [id]: {...current.accounts[id], ...change(current.accounts[id])}}};
+      writeStore(next);
+      return next;
+    });
+  }
+  function upsert(reminders, carNo, item) {
+    const at = reminders.findIndex(entry => entry.car === carNo && entry.category === item.category && !entry.done);
+    const entry = {lead: '14 days before', ...(at >= 0 ? reminders[at] : {}), car: carNo, ...item};
+    if (entry.source === 'demo-mot') delete entry.source;
+    return at >= 0 ? reminders.map((existing, i) => i === at ? entry : existing) : [...reminders, entry];
+  }
+  function answerSetup(carNo, key, result) {
+    save(current => {
+      let car = {...current.cars[carNo], ...(result.car || {}), setup: {...current.cars[carNo].setup, [key]: 'answered'}};
+      let reminders = (result.items || []).reduce((list, item) => upsert(list, carNo, item), current.reminders);
+      // Mileage changes move the tyre estimate.
+      if (key === 'mileage' && car.tyres) {
+        const estimate = estimateTyreChange(car.tyres, car.mileage);
+        if (estimate) reminders = upsert(reminders, carNo, {category: 'Tyre change', due: estimate.due, repeat: 0, source: 'tyre-estimate'});
+      }
+      return {cars: current.cars.map((entry, i) => i === carNo ? car : entry), reminders};
+    });
+  }
+  function skipSetup(carNo, key) {
+    save(current => ({
+      cars: current.cars.map((entry, i) => i === carNo && entry.setup?.[key] !== 'answered' ? {...entry, setup: {...entry.setup, [key]: 'skipped'}} : entry),
+    }));
+  }
+  async function uploadSetupDoc({car, type, file}) {
+    const id = uid();
+    try {
+      await saveFile(id, file);
+    } catch {
+      setToast('Couldn’t save the file. Storage may be full.');
+      return null;
+    }
+    save(current => ({documents: [...(current.documents || []), {id, car, type, name: file.name || type, mime: file.type, size: file.size, added: today()}]}));
+    return id;
+  }
+  function openSetup(index, only = null) {
+    setCarIndex(index);
+    setSetupOnly(only);
+    go('setup');
+  }
+  function exitSetup(finished) {
+    const destination = setupOnly ? 'car' : finished ? 'car' : 'dashboard';
+    go(destination);
+    if (finished && !setupOnly) setToast('You’re all set up.');
   }
   function openNotice(item, index, image) {
     setBack(page);
@@ -175,13 +229,15 @@ export function App() {
     screen = page === 'signup' ? <StepFlow key="signup" steps={signupSteps} onComplete={signup} onExit={() => go('welcome')} finishLabel="Create account" footnote="Prototype · Your details stay on this device." />
       : page === 'login' ? <StepFlow key="login" steps={loginSteps} onComplete={login} onExit={() => go('welcome')} finishLabel="Log in" footnote="Prototype · No code is sent. Accounts live on this device." />
         : <Welcome key="welcome" onSignup={() => go('signup')} onLogin={() => go('login')} />;
+  } else if (page === 'setup' && account.cars[carIndex]) {
+    screen = <Setup key={`${carIndex}-${setupOnly}`} account={account} carIndex={carIndex} only={setupOnly} onAnswer={answerSetup} onSkip={skipSetup} onUpload={uploadSetupDoc} onExit={exitSetup} />;
   } else if (page === 'vehicle') {
     screen = <StepFlow key="vehicle" steps={vehicleSteps} onComplete={addVehicle} onExit={() => go('dashboard')} finishLabel="Add vehicle" />;
   } else {
     screen = (
       <AppFrame page={page} back={back} go={go}>
-        {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} logout={logout} />}
-        {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} />}
+        {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} openSetup={openSetup} logout={logout} />}
+        {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} openSetup={openSetup} />}
         {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}
         {page === 'scan' && <Scan go={go} openNotice={openNotice} />}
         {page === 'review' && notice && <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} />}
@@ -258,7 +314,7 @@ function AppFrame({page, back, go, children}) {
   );
 }
 
-function Dashboard({account, go, openItem, openCar, logout}) {
+function Dashboard({account, go, openItem, openCar, openSetup, logout}) {
   const active = activeItems(account);
   const tickets = active.filter(isNotice);
   const deadlines = active.filter(item => !isNotice(item));
@@ -281,6 +337,8 @@ function Dashboard({account, go, openItem, openCar, logout}) {
           {tickets.length} {tickets.length === 1 ? 'notice needs' : 'notices need'} attention{overdue ? `, ${overdue} overdue` : ''}.
         </p>
       )}
+
+      {account.cars.map((car, index) => <SetupCard key={car.reg} car={car} onOpen={() => openSetup(index)} />)}
 
       <Section title="Tickets & fines">
         <List>
