@@ -1,20 +1,18 @@
 import {useEffect, useState} from 'react';
 import {AnimatePresence, MotionConfig, motion} from 'motion/react';
-import {
-  CalendarClock, Camera, Check, ChevronLeft, ChevronRight, CircleCheck, Gauge, House, LogOut, Plus, ScanLine, Ticket,
-} from 'lucide-react';
-import {Badge} from '@/components/ui/badge';
+import {Camera, ChevronRight, CircleCheck, House, LogOut, Plus, ScanLine} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Label} from '@/components/ui/label';
-import {PrimaryButton, StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
+import {AddRow, List, PageHeader, Plate, Section, SectionAction} from '@/components/parts';
+import {CarPage, Documents, ItemEditor, ItemRow, activeItems, blankItem, monthlyTotal, today} from '@/car';
+import {StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
+import {categoryOf, isNotice, itemTitle} from '@/lib/categories';
+import {deleteFile, saveFile} from '@/lib/files';
 import {
-  dateIn, daysUntil, displayDate, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
-  sampleMot, writeStore,
+  addMonths, dateIn, daysUntil, formatMoney, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
+  sampleMot, uid, writeStore,
 } from '@/lib/store';
 import {cn} from '@/lib/utils';
 
-const isNotice = item => ['Parking notice', 'Speeding notice'].includes(item.category);
 const newNotice = {category: 'Parking notice', car: 0, detail: '', due: '', nextAction: 'Pay'};
 const validReg = value => /^[A-Z0-9]{2,8}$/.test(normaliseReg(value));
 const greeting = () => {
@@ -27,6 +25,9 @@ export function App() {
   const account = store.current ? store.accounts[store.current] : null;
   const [page, setPage] = useState(account ? 'dashboard' : 'welcome');
   const [notice, setNotice] = useState(null);
+  const [carIndex, setCarIndex] = useState(0);
+  const [docFocus, setDocFocus] = useState(null);
+  const [back, setBack] = useState('dashboard');
   const [photo, setPhoto] = useState('');
   const [toast, setToast] = useState('');
 
@@ -50,8 +51,8 @@ export function App() {
     const saved = writeStore(next);
     if (confirmation) setToast(saved ? confirmation : `${confirmation} Storage is unavailable, so this clears on reload.`);
   }
-  function updateAccount(changes, confirmation) {
-    commit({...store, accounts: {...store.accounts, [store.current]: {...account, ...changes}}}, confirmation);
+  function updateAccount(changes, confirmation, destination = 'dashboard') {
+    commit({...store, accounts: {...store.accounts, [store.current]: {...account, ...changes}}}, confirmation, destination);
   }
 
   // Accounts
@@ -114,19 +115,59 @@ export function App() {
     }, 'Vehicle added with a sample MOT reminder.');
   }
   function openNotice(item, index, image) {
+    setBack(page);
     go('review');
-    setNotice({...item, index});
+    setNotice({car: page === 'car' ? carIndex : 0, ...item, index});
     if (image) setPhoto(URL.createObjectURL(image));
   }
+  const openItem = item => openNotice(item, item.index);
+  const newItem = options => openNotice(blankItem(options), undefined);
+  function openCar(index) {
+    setCarIndex(index);
+    go('car');
+  }
+  function openDocs(index, focus = null) {
+    setCarIndex(index);
+    setDocFocus(focus);
+    go('docs');
+  }
+  const after = () => (back === 'scan' ? 'dashboard' : back);
   function saveNotice(values) {
-    const entry = {...notice, ...values, car: Number(values.car), lead: '1 day before'};
+    const entry = {...notice, ...values, lead: notice.lead || (isNotice(values) ? '1 day before' : '14 days before')};
     delete entry.index;
+    if (!categoryOf(entry.category).custom) delete entry.title;
     const reminders = notice.index === undefined ? [...account.reminders, entry]
       : account.reminders.map((item, index) => index === notice.index ? entry : item);
-    updateAccount({reminders}, 'Notice saved. Fleet set the reminder for you.');
+    updateAccount({reminders}, isNotice(entry) ? 'Notice saved. Fleet set the reminder for you.' : 'Saved. Fleet will remind you before it’s due.', after());
   }
   function complete(index) {
-    updateAccount({reminders: account.reminders.map((item, i) => i === index ? {...item, done: true} : item)}, 'Marked as handled.');
+    const item = account.reminders[index];
+    const repeat = Number(item.repeat) || 0;
+    const rolled = repeat > 0 && item.due;
+    const next = rolled ? {...item, lastDone: today(), due: addMonths(item.due, repeat)} : {...item, done: true, lastDone: today()};
+    updateAccount(
+      {reminders: account.reminders.map((entry, i) => i === index ? next : entry)},
+      rolled ? `Done. Next one ${relativeDays(next.due).toLowerCase()}.` : 'Marked as handled.',
+      after(),
+    );
+  }
+  function remove(index) {
+    updateAccount({reminders: account.reminders.filter((_, i) => i !== index)}, 'Deleted.', after());
+  }
+  async function addDocument({car, type, file}) {
+    const id = uid();
+    try {
+      await saveFile(id, file);
+    } catch {
+      return false;
+    }
+    const doc = {id, car, type, name: file.name || type, mime: file.type, size: file.size, added: today()};
+    updateAccount({documents: [...(account.documents || []), doc]}, `${type} saved.`, 'docs');
+    return true;
+  }
+  function removeDocument(id) {
+    deleteFile(id).catch(() => {});
+    updateAccount({documents: (account.documents || []).filter(doc => doc.id !== id)}, 'Document deleted.', 'docs');
   }
 
   let screen;
@@ -138,10 +179,12 @@ export function App() {
     screen = <StepFlow key="vehicle" steps={vehicleSteps} onComplete={addVehicle} onExit={() => go('dashboard')} finishLabel="Add vehicle" />;
   } else {
     screen = (
-      <AppFrame page={page} go={go}>
-        {page === 'dashboard' && <Dashboard account={account} go={go} openNotice={openNotice} logout={logout} />}
+      <AppFrame page={page} back={back} go={go}>
+        {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} logout={logout} />}
+        {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} />}
+        {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}
         {page === 'scan' && <Scan go={go} openNotice={openNotice} />}
-        {page === 'review' && notice && <Review account={account} notice={notice} photo={photo} go={go} onSave={saveNotice} onComplete={complete} />}
+        {page === 'review' && notice && <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} />}
       </AppFrame>
     );
   }
@@ -177,7 +220,7 @@ function Toast({message, onDismiss}) {
   );
 }
 
-function AppFrame({page, go, children}) {
+function AppFrame({page, back, go, children}) {
   const tabs = [
     {id: 'dashboard', label: 'Home', icon: House},
     {id: 'scan', label: 'Scan notice', icon: ScanLine},
@@ -192,7 +235,7 @@ function AppFrame({page, go, children}) {
       <nav aria-label="Main" className="sticky bottom-0 z-40 border-t border-border bg-background/80 px-5 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)] backdrop-blur-xl">
         <div className="grid grid-cols-2 gap-2">
           {tabs.map(({id, label, icon: Icon}) => {
-            const current = page === id || (id === 'scan' && page === 'review');
+            const current = id === 'scan' ? page === 'scan' || (page === 'review' && back === 'scan') : page !== 'scan' && !(page === 'review' && back === 'scan');
             return (
               <button
                 key={id}
@@ -215,78 +258,15 @@ function AppFrame({page, go, children}) {
   );
 }
 
-function PageHeader({onBack, backLabel = 'Back', title, description}) {
-  return (
-    <div>
-      <div className="flex h-14 items-center">
-        <Button type="button" variant="ghost" className="-ml-3 h-11 rounded-full px-3 text-muted-foreground hover:text-foreground" onClick={onBack}>
-          <ChevronLeft className="size-5" aria-hidden="true" />{backLabel}
-        </Button>
-      </div>
-      <h1 className="mt-6 text-[2rem] leading-[1.12] font-semibold tracking-[-0.03em] text-balance">{title}</h1>
-      {description && <p className="mt-3 text-[15px] leading-relaxed text-pretty text-muted-foreground">{description}</p>}
-    </div>
-  );
-}
-
-function Section({title, action, children}) {
-  return (
-    <section className="mt-9" aria-label={title}>
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-[13px] font-medium tracking-wide text-muted-foreground uppercase">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Plate({reg, className}) {
-  return (
-    <span className={cn('inline-flex h-8 items-stretch overflow-hidden rounded-md bg-plate font-bold text-neutral-950 ring-1 ring-black/20', className)}>
-      <span className="flex w-4 items-end justify-center bg-[#1d4fa0] pb-0.5 text-[6px] text-white" aria-hidden="true">UK</span>
-      <span className="flex items-center px-2.5 text-[15px] tracking-[0.1em]">{formatReg(reg)}</span>
-    </span>
-  );
-}
-
-function Row({icon: Icon, title, meta, trailing, onClick, tone}) {
-  const Comp = onClick ? 'button' : 'div';
-  return (
-    <Comp
-      type={onClick ? 'button' : undefined}
-      onClick={onClick}
-      className={cn(
-        'flex w-full items-center gap-3.5 px-4 py-3.5 text-left',
-        onClick && 'cursor-pointer transition-colors duration-200 hover:bg-white/[0.03] focus-visible:bg-white/[0.04] focus-visible:outline-none active:bg-white/[0.05]',
-      )}
-    >
-      <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary', tone === 'urgent' && 'bg-destructive/15 text-destructive')}>
-        <Icon className="size-[18px]" aria-hidden="true" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium">{title}</span>
-        <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{meta}</span>
-      </span>
-      {trailing}
-      {onClick && <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />}
-    </Comp>
-  );
-}
-
-function List({children}) {
-  return <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">{children}</div>;
-}
-
-function Dashboard({account, go, openNotice, logout}) {
-  const active = account.reminders.map((item, index) => ({...item, index})).filter(item => !item.done)
-    .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
-  const tickets = active.filter(isNotice);
-  const deadlines = active.filter(item => !isNotice(item));
-  const overdue = tickets.filter(item => daysUntil(item.due) < 0).length;
-  const summary = tickets.length
-    ? `${tickets.length} ${tickets.length === 1 ? 'notice needs' : 'notices need'} attention${overdue ? `, ${overdue} overdue` : ''}.`
-    : 'You’re all clear. No open notices.';
+function Dashboard({account, go, openItem, openCar, logout}) {
+  const active = activeItems(account);
+  const urgent = item => { const days = daysUntil(item.due); return days !== null && days <= 14; };
+  const attention = [...active.filter(item => isNotice(item)), ...active.filter(item => !isNotice(item) && urgent(item))];
+  const later = active.filter(item => !isNotice(item) && !urgent(item)).slice(0, 6);
+  const overdue = active.filter(item => daysUntil(item.due) < 0).length;
+  const summary = attention.length
+    ? `${attention.length} ${attention.length === 1 ? 'thing needs' : 'things need'} attention${overdue ? `, ${overdue} overdue` : ''}.`
+    : 'You’re all clear. Nothing due in the next two weeks.';
 
   return (
     <>
@@ -302,62 +282,51 @@ function Dashboard({account, go, openNotice, logout}) {
       </h1>
       <p className="mt-2 text-[15px] text-muted-foreground">{summary}</p>
 
-      <Section title="Tickets & fines">
+      <Section title="Needs attention">
         <List>
-          {tickets.map(item => {
-            const late = daysUntil(item.due) < 0;
-            return (
-              <Row
-                key={item.index}
-                icon={item.category === 'Speeding notice' ? Gauge : Ticket}
-                tone={late ? 'urgent' : undefined}
-                title={item.category}
-                meta={`${item.nextAction || 'Review notice'} by ${displayDate(item.due)}`}
-                trailing={<span className={cn('shrink-0 text-[13px] tabular-nums', late ? 'font-medium text-destructive' : 'text-muted-foreground')}>{relativeDays(item.due)}</span>}
-                onClick={() => openNotice(item, item.index)}
-              />
-            );
-          })}
-          <button type="button" onClick={() => go('scan')} className="flex w-full cursor-pointer items-center gap-3.5 px-4 py-3.5 text-left text-[15px] font-medium transition-colors duration-200 hover:bg-white/[0.03] focus-visible:bg-white/[0.04] focus-visible:outline-none">
-            <span className="flex size-10 items-center justify-center rounded-full border border-dashed border-white/20"><Camera className="size-[18px]" aria-hidden="true" /></span>
-            Scan a notice
-          </button>
+          {attention.map(item => <ItemRow key={item.index} item={item} account={account} showCar={account.cars.length > 1} onOpen={openItem} />)}
+          <AddRow icon={Camera} onClick={() => go('scan')}>Scan a ticket or notice</AddRow>
         </List>
       </Section>
 
-      <Section
-        title="Vehicles"
-        action={(
-          <Button type="button" variant="ghost" size="sm" className="-mr-2 h-11 rounded-full px-3 text-[13px] text-muted-foreground hover:text-foreground" onClick={() => go('vehicle')}>
-            <Plus className="size-4" aria-hidden="true" />Add
-          </Button>
-        )}
-      >
-        <div className="flex flex-wrap gap-2.5">
-          {account.cars.map(car => <Plate key={car.reg} reg={car.reg} />)}
+      <Section title="Vehicles" action={<SectionAction icon={Plus} onClick={() => go('vehicle')}>Add</SectionAction>}>
+        <div className="grid gap-2.5">
+          {account.cars.map((car, index) => {
+            const items = active.filter(item => item.car === index);
+            const next = items.find(item => item.due);
+            const late = items.filter(item => daysUntil(item.due) < 0).length;
+            const monthly = monthlyTotal(items);
+            const meta = [
+              `${items.length} tracked`,
+              late ? `${late} overdue` : next && `${itemTitle(next)} ${relativeDays(next.due).toLowerCase()}`,
+              monthly && `${formatMoney(monthly)}/month`,
+            ].filter(Boolean).join(' · ');
+            return (
+              <button
+                key={car.reg}
+                type="button"
+                onClick={() => openCar(index)}
+                className="flex w-full cursor-pointer items-center gap-3.5 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors duration-200 hover:bg-white/[0.03] focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none active:bg-white/[0.05]"
+              >
+                <span className="min-w-0 flex-1">
+                  <Plate reg={car.reg} />
+                  <span className={cn('mt-2 block truncate text-[13px]', late ? 'text-destructive' : 'text-muted-foreground')}>{meta}</span>
+                </span>
+                <span className="shrink-0 text-[13px] text-muted-foreground">Open</span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+              </button>
+            );
+          })}
         </div>
       </Section>
 
-      <Section title="Upcoming">
-        {deadlines.length ? (
+      {later.length > 0 && (
+        <Section title="Coming up">
           <List>
-            {deadlines.map(item => (
-              <Row
-                key={item.index}
-                icon={CalendarClock}
-                title={item.title || item.category}
-                meta={`${formatReg(account.cars[item.car]?.reg || '')} · ${displayDate(item.due)}`}
-                trailing={(
-                  <span className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-[13px] text-muted-foreground tabular-nums">{relativeDays(item.due)}</span>
-                    {item.source === 'demo-mot' && <Badge variant="secondary" className="text-[10px]">Sample</Badge>}
-                  </span>
-                )}
-              />
-            ))}
+            {later.map(item => <ItemRow key={item.index} item={item} account={account} showCar onOpen={openItem} />)}
           </List>
-        ) : <p className="text-[15px] text-muted-foreground">No upcoming deadlines.</p>}
-      </Section>
+        </Section>
+      )}
     </>
   );
 }
@@ -392,87 +361,6 @@ function Scan({go, openNotice}) {
       >
         Try a sample parking ticket
       </Button>
-    </>
-  );
-}
-
-const selectClass = 'h-14 w-full cursor-pointer appearance-none rounded-xl border border-input bg-card bg-[url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2216%22%20height%3D%2216%22%20fill%3D%22none%22%20stroke%3D%22%23a1a1aa%22%20stroke-width%3D%222%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E")] bg-[length:16px] bg-[right_1rem_center] bg-no-repeat px-4 pr-11 text-base outline-none transition-[box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
-const fieldClass = 'h-14 rounded-xl border-input bg-card px-4 text-base shadow-none md:text-base dark:bg-card';
-
-function Field({label, htmlFor, children}) {
-  return (
-    <div className="grid gap-2">
-      <Label htmlFor={htmlFor} className="text-[13px] font-medium text-muted-foreground">{label}</Label>
-      {children}
-    </div>
-  );
-}
-
-function Review({account, notice, photo, go, onSave, onComplete}) {
-  const existing = notice.index !== undefined;
-  const [dueError, setDueError] = useState('');
-
-  function submit(event) {
-    event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget));
-    if (!values.due) {
-      setDueError('Enter the deadline shown on the notice.');
-      event.currentTarget.elements.due.focus();
-      return;
-    }
-    onSave(values);
-  }
-
-  return (
-    <>
-      <PageHeader
-        onBack={() => go(existing ? 'dashboard' : 'scan')}
-        title={existing ? notice.category : 'Review notice'}
-        description={notice.source === 'demo-notice' ? 'Check the sample details before saving.' : 'Copy the deadline from the notice. Fleet will set up the reminder.'}
-      />
-      {photo && <img className="mt-6 max-h-64 w-full rounded-2xl border border-border bg-card object-contain" src={photo} alt="Photo of the notice" />}
-      <form className="mt-8 grid gap-5" onSubmit={submit} noValidate>
-        <Field label="Notice type" htmlFor="category">
-          <select id="category" name="category" defaultValue={notice.category} className={selectClass}>
-            <option>Parking notice</option><option>Speeding notice</option>
-          </select>
-        </Field>
-        <Field label="Vehicle" htmlFor="car">
-          <select id="car" name="car" defaultValue={notice.car} className={selectClass}>
-            {account.cars.map((car, i) => <option key={car.reg} value={i}>{formatReg(car.reg)}</option>)}
-          </select>
-        </Field>
-        <Field label="Notice reference (optional)" htmlFor="detail">
-          <Input id="detail" name="detail" defaultValue={notice.detail} maxLength={80} autoComplete="off" spellCheck={false} className={fieldClass} />
-        </Field>
-        <Field label="Deadline on the notice" htmlFor="due">
-          <Input
-            id="due"
-            type="date"
-            name="due"
-            defaultValue={notice.due}
-            onChange={() => setDueError('')}
-            aria-invalid={Boolean(dueError)}
-            aria-describedby={dueError ? 'due-error' : undefined}
-            className={cn(fieldClass, '[color-scheme:dark]')}
-          />
-          {dueError && <p id="due-error" role="alert" className="text-sm text-destructive">{dueError}</p>}
-        </Field>
-        <Field label="Next action" htmlFor="nextAction">
-          <select id="nextAction" name="nextAction" defaultValue={notice.nextAction ?? ''} className={selectClass}>
-            <option value="">Review notice</option><option>Pay</option><option>Challenge</option>
-            <option>Respond to notice</option><option>Pay fixed penalty</option><option>Other</option>
-          </select>
-        </Field>
-        <div className="mt-3 grid gap-3">
-          <PrimaryButton type="submit"><span className="font-semibold">{existing ? 'Save changes' : 'Confirm notice'}</span></PrimaryButton>
-          {existing && (
-            <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => onComplete(notice.index)}>
-              <Check className="size-4" aria-hidden="true" />Mark handled
-            </Button>
-          )}
-        </div>
-      </form>
     </>
   );
 }

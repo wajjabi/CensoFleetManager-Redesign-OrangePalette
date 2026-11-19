@@ -54,3 +54,13 @@ export function writeStore(store) {
     return false;
   }
 }
+
+export const addMonths = (date, months) => {
+  const [year, month, day] = date.split('-').map(Number);
+  const last = new Date(year, month - 1 + months + 1, 0).getDate();
+  const next = new Date(year, month - 1 + months, Math.min(day, last));
+  return [next.getFullYear(), next.getMonth() + 1, next.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+};
+export const formatMoney = value => value === '' || value === undefined || value === null || Number.isNaN(Number(value)) ? ''
+  : new Intl.NumberFormat('en-GB', {style: 'currency', currency: 'GBP', maximumFractionDigits: Number(value) % 1 ? 2 : 0}).format(Number(value));
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
