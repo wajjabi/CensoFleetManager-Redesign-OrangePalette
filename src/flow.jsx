@@ -20,7 +20,7 @@ export const phoneInput = {type: 'tel', inputMode: 'tel', autoComplete: 'tel', p
 export const regInput = {type: 'text', autoComplete: 'off', autoCapitalize: 'characters', autoCorrect: 'off', spellCheck: false, placeholder: 'AB12 CDE', maxLength: 10};
 
 export function Wordmark({className}) {
-  return <span className={cn('text-[13px] font-semibold tracking-[0.28em] text-foreground/90', className)}>FLEET</span>;
+  return <span className={cn('text-[13px] font-semibold tracking-[0.2em] whitespace-nowrap text-foreground/90', className)}>CENSO FLEET MANAGEMENT</span>;
 }
 
 export function PlateField({error, className, ...props}) {
@@ -191,9 +191,6 @@ export function Welcome({onSignup, onLogin}) {
           duration={0.5}
           className="text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.035em] text-balance"
         />
-        <p className="mt-4 max-w-[30ch] text-[15px] leading-relaxed text-pretty text-muted-foreground">
-          MOT, parking tickets and fines in one place, with a text before anything is due.
-        </p>
       </motion.div>
       <div className="grid gap-3">
         <PrimaryButton type="button" onClick={onSignup}>
