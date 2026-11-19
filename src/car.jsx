@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {CalendarDays, CalendarPlus, Camera, Check, ChevronsUpDown, CircleDot, FileImage, Gauge, RefreshCw, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
+import {CalendarCheck, CalendarDays, CalendarPlus, Camera, Check, ChevronsUpDown, CircleDot, FileImage, Gauge, RefreshCw, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {AddRow, Field, List, PageHeader, Plate, Row, Section, SectionAction, selectClass} from '@/components/parts';
@@ -111,7 +111,7 @@ function TyresSection({car, items, onUpdate, onOpen}) {
   );
 }
 
-export function CarPage({account, carIndex, go, openItem, newItem, openDocs, openSetup}) {
+export function CarPage({account, carIndex, go, openItem, newItem, openDocs, openSetup, bookings}) {
   const car = account.cars[carIndex];
   const items = activeItems(account).filter(item => item.car === carIndex);
   const done = account.reminders.map((item, index) => ({...item, index}))
@@ -166,6 +166,8 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs, ope
       })}
 
       <TyresSection car={car} items={items} onUpdate={() => openSetup(carIndex, ['mileage', 'tyres'])} onOpen={openItem} />
+
+      {bookings}
 
       <Section title="Something else?">
         <List>
@@ -249,7 +251,7 @@ export function DateRow({label, id, value, onChange, error, placeholder = 'Choos
   );
 }
 
-export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete, onPay}) {
+export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete, onPay, onBook}) {
   const existing = item.index !== undefined;
   const [categoryId, setCategoryId] = useState(item.category);
   const [car, setCar] = useState(Number(item.car) || 0);
@@ -343,6 +345,11 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
           {canPay
             ? <Button type="submit" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium">Save changes</Button>
             : <PrimaryButton type="submit"><span className="font-semibold">{existing ? 'Save changes' : 'Save'}</span></PrimaryButton>}
+          {onBook && category.bookable && !item.done && (
+            <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => onBook({car, types: [categoryId]})}>
+              <CalendarCheck className="size-4" aria-hidden="true" />Book it in
+            </Button>
+          )}
           {existing && !item.done && (
             <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => onDone(item.index)}>
               <Check className="size-4" aria-hidden="true" />

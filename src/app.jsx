@@ -8,13 +8,15 @@ import {Setup, SetupCard} from '@/setup';
 import {Account} from '@/settings';
 import {syncNotifications} from '@/lib/notify';
 import {Checkout} from '@/payments';
+import {BookingDetail, BookingRequest, BookingsSection, useBookingSync} from '@/booking';
+import {sendBooking, sendCancel} from '@/lib/bookings';
 import {estimateTyreChange} from '@/lib/tyres';
 import {StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
 import {prototypeAuth, sendCode, verifyCode} from '@/lib/auth';
 import {categoryOf, isNotice} from '@/lib/categories';
 import {deleteFile, saveFile} from '@/lib/files';
 import {
-  addMonths, dateIn, daysUntil, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
+  addMonths, dateIn, daysUntil, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
   uid, writeStore,
 } from '@/lib/store';
 import {cn} from '@/lib/utils';
@@ -37,6 +39,7 @@ export function App() {
   const [setupOnly, setSetupOnly] = useState(null);
   const [photo, setPhoto] = useState('');
   const [toast, setToast] = useState('');
+  const [booking, setBooking] = useState(null);
 
   useEffect(() => {
     if (photo) return () => URL.revokeObjectURL(photo);
@@ -64,6 +67,8 @@ export function App() {
   function updateAccount(changes, confirmation, destination = 'dashboard') {
     commit({...store, accounts: {...store.accounts, [store.current]: {...account, ...changes}}}, confirmation, destination);
   }
+
+  useBookingSync(account, save);
 
   // Accounts
   const accountExists = phone => Boolean(store.accounts[normalisePhone(phone)]);
@@ -260,6 +265,25 @@ export function App() {
     updateAccount({documents: (account.documents || []).filter(doc => doc.id !== id)}, 'Document deleted.', 'docs');
   }
 
+  // Bookings. booking = {draft} while requesting, {id} when viewing; from = page to return to.
+  function openBooking(next) {
+    setBooking({...next, from: page});
+    go(next.draft ? 'book' : 'booking');
+  }
+  function requestBooking(entry) {
+    setCarIndex(entry.car);
+    updateAccount({bookings: [...(account.bookings || []), entry]}, 'Booking requested.', 'car');
+    sendBooking(entry, account).then(updates => {
+      if (updates) save(current => ({bookings: (current.bookings || []).map(item => item.id === entry.id ? {...item, ...updates} : item)}));
+    });
+  }
+  function cancelBooking(id) {
+    const entry = account.bookings.find(item => item.id === id);
+    updateAccount({bookings: account.bookings.map(item => item.id === id ? {...item, status: 'cancelled'} : item)}, 'Booking cancelled.', booking.from === 'dashboard' ? 'dashboard' : 'car');
+    sendCancel(entry, account);
+  }
+  const viewing = booking?.id && account?.bookings?.find(item => item.id === booking.id);
+
   let screen;
   if (!account || page === 'welcome') {
     screen = page === 'signup' ? <StepFlow key="signup" steps={signupSteps} onComplete={signup} onExit={() => go('welcome')} finishLabel="Create account" footnote="Prototype · Your details stay on this device." />
@@ -272,12 +296,14 @@ export function App() {
   } else {
     screen = (
       <AppFrame page={page} back={back} go={go}>
-        {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} openSetup={openSetup} logout={logout} />}
-        {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} openSetup={openSetup} />}
+        {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} openSetup={openSetup} logout={logout} bookings={<BookingsSection account={account} onOpen={id => openBooking({id})} />} />}
+        {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} openSetup={openSetup} bookings={<BookingsSection account={account} carIndex={carIndex} onOpen={id => openBooking({id})} onBook={() => openBooking({draft: {car: carIndex, types: ['Service']}})} />} />}
+        {page === 'book' && booking?.draft && <BookingRequest account={account} draft={booking.draft} onBack={() => go(booking.from)} onSubmit={requestBooking} />}
+        {page === 'booking' && viewing && <BookingDetail account={account} booking={viewing} backLabel={booking.from === 'dashboard' ? 'Home' : formatReg(account.cars[viewing.car]?.reg || '')} onBack={() => go(booking.from)} onCancel={cancelBooking} />}
         {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}
         {page === 'scan' && <Scan go={go} openNotice={openNotice} />}
         {page === 'account' && <Account key={store.current} account={account} onChange={changes => save(() => changes)} onToast={setToast} logout={logout} />}
-        {page === 'review' && notice && <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} onPay={() => go('checkout')} />}
+        {page === 'review' && notice && <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} onPay={() => go('checkout')} onBook={draft => openBooking({draft})} />}
         {page === 'checkout' && notice && <Checkout key={notice.index} account={account} item={notice} onBack={() => go('review')} onCard={card => save(() => ({card}))} onPaid={result => payItem(notice.index, result)} onClose={() => go(after())} />}
       </AppFrame>
     );
@@ -354,7 +380,7 @@ function AppFrame({page, back, go, children}) {
   );
 }
 
-function Dashboard({account, go, openItem, openCar, openSetup, logout}) {
+function Dashboard({account, go, openItem, openCar, openSetup, logout, bookings}) {
   const active = activeItems(account);
   const tickets = active.filter(isNotice);
   const deadlines = active.filter(item => !isNotice(item));
@@ -383,6 +409,8 @@ function Dashboard({account, go, openItem, openCar, openSetup, logout}) {
           <AddRow icon={Camera} onClick={() => go('scan')}>Scan a notice</AddRow>
         </List>
       </Section>
+
+      {bookings}
 
       <Section title="Vehicles" action={<SectionAction icon={Plus} onClick={() => go('vehicle')}>Add</SectionAction>}>
         <div className="flex flex-wrap gap-2.5">
