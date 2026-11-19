@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
 import {AnimatePresence, MotionConfig, motion} from 'motion/react';
-import {Camera, CircleCheck, CircleUserRound, House, LogOut, Plus, ScanLine} from 'lucide-react';
+import {Camera, CircleCheck, CircleUserRound, House, Plus, ScanLine} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {AddRow, List, PageHeader, Plate, Section, SectionAction} from '@/components/parts';
 import {CarPage, Documents, ItemEditor, ItemRow, activeItems, blankItem, today} from '@/car';
@@ -357,9 +357,6 @@ function Dashboard({account, go, openItem, openCar, openSetup, logout}) {
     <>
       <div className="flex h-14 items-center justify-between">
         <Wordmark />
-        <Button type="button" variant="ghost" className="-mr-3 h-11 rounded-full px-3 text-[13px] text-muted-foreground hover:text-foreground" onClick={logout}>
-          <LogOut className="size-4" aria-hidden="true" />Log out
-        </Button>
       </div>
 
       <h1 className="mt-6 text-[2rem] leading-[1.12] font-semibold tracking-[-0.03em] text-balance">
