@@ -1,10 +1,12 @@
 import {useEffect, useState} from 'react';
 import {AnimatePresence, MotionConfig, motion} from 'motion/react';
-import {Camera, CircleCheck, House, LogOut, Plus, ScanLine} from 'lucide-react';
+import {Camera, CircleCheck, CircleUserRound, House, LogOut, Plus, ScanLine} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {AddRow, List, PageHeader, Plate, Section, SectionAction} from '@/components/parts';
 import {CarPage, Documents, ItemEditor, ItemRow, activeItems, blankItem, today} from '@/car';
 import {Setup, SetupCard} from '@/setup';
+import {Account} from '@/settings';
+import {syncNotifications} from '@/lib/notify';
 import {estimateTyreChange} from '@/lib/tyres';
 import {StepFlow, Welcome, Wordmark, ease, nameStep, phoneInput, regInput} from '@/flow';
 import {categoryOf, isNotice} from '@/lib/categories';
@@ -37,6 +39,9 @@ export function App() {
   useEffect(() => {
     if (photo) return () => URL.revokeObjectURL(photo);
   }, [photo]);
+  useEffect(() => {
+    syncNotifications(account);
+  }, [account]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 4000);
@@ -240,6 +245,7 @@ export function App() {
         {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} openSetup={openSetup} />}
         {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}
         {page === 'scan' && <Scan go={go} openNotice={openNotice} />}
+        {page === 'account' && <Account key={store.current} account={account} onChange={changes => save(() => changes)} onToast={setToast} logout={logout} />}
         {page === 'review' && notice && <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} />}
       </AppFrame>
     );
@@ -280,6 +286,7 @@ function AppFrame({page, back, go, children}) {
   const tabs = [
     {id: 'dashboard', label: 'Home', icon: House},
     {id: 'scan', label: 'Scan notice', icon: ScanLine},
+    {id: 'account', label: 'Account', icon: CircleUserRound},
   ];
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
@@ -289,9 +296,10 @@ function AppFrame({page, back, go, children}) {
         </motion.div>
       </main>
       <nav aria-label="Main" className="sticky bottom-0 z-40 border-t border-border bg-background/80 px-5 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)] backdrop-blur-xl">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           {tabs.map(({id, label, icon: Icon}) => {
-            const current = id === 'scan' ? page === 'scan' || (page === 'review' && back === 'scan') : page !== 'scan' && !(page === 'review' && back === 'scan');
+            const section = page === 'review' && (back === 'scan' || back === 'account') ? back : page;
+            const current = id === 'dashboard' ? section !== 'scan' && section !== 'account' : section === id;
             return (
               <button
                 key={id}
