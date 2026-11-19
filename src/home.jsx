@@ -1,9 +1,9 @@
 import {useState} from 'react';
-import {CalendarCheck, ChevronRight, CircleDot, ClipboardCheck, Landmark, Plus, ShieldCheck, Ticket, Wrench} from 'lucide-react';
+import {Banknote, CalendarCheck, ChevronRight, CircleDot, ClipboardCheck, Landmark, Plus, ShieldCheck, Wrench} from 'lucide-react';
 import {Plate} from '@/components/parts';
-import {ItemRow, activeItems, monthlyTotal, toneFor} from '@/car';
+import {activeItems, monthlyTotal, toneFor} from '@/car';
 import {Wordmark} from '@/flow';
-import {categoryOf, isNotice} from '@/lib/categories';
+import {categoryOf, itemTitle} from '@/lib/categories';
 import {bookingTitle, openBookings, statusLabel} from '@/lib/bookings';
 import {daysUntil, displayDate, formatMoney} from '@/lib/store';
 import {setupProgress} from '@/setup';
@@ -26,36 +26,51 @@ const countdown = due => {
 
 const toneText = tone => tone === 'urgent' ? 'text-destructive' : tone === 'soon' ? 'text-amber-300' : 'text-foreground';
 
-function Stat({label, value, tone}) {
-  return (
-    <div className="rounded-2xl border border-border bg-card px-3 py-2.5">
-      <div className={cn('text-[1.25rem] leading-tight font-semibold tabular-nums', tone && toneText(tone))}>{value}</div>
-      <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{label}</div>
-    </div>
-  );
-}
-
-function Tile({icon: Icon, label, value, tone, onClick, muted}) {
+// Cells are sized by importance: hero (full width), medium (half), small (third).
+function Cell({size, icon: Icon, label, title, value, meta, action, tone, muted, onClick}) {
+  const hero = size === 'hero';
+  const medium = size === 'medium';
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex min-w-0 cursor-pointer flex-col items-start gap-2 rounded-2xl border border-border bg-card p-3 text-left transition-colors duration-200 hover:bg-white/[0.03] focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none active:bg-white/[0.05]"
+      className={cn(
+        'relative flex min-w-0 cursor-pointer flex-col items-start overflow-hidden rounded-2xl border bg-card text-left transition-colors duration-200 hover:bg-white/[0.03] focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none active:bg-white/[0.05]',
+        hero ? 'col-span-6 gap-3 p-4' : medium ? 'col-span-3 gap-2.5 p-3.5' : 'col-span-2 gap-1.5 px-3 py-2.5',
+        tone === 'urgent' ? 'border-destructive/40' : tone === 'soon' && hero ? 'border-amber-400/30' : 'border-border',
+        hero && tone === 'urgent' && 'bg-gradient-to-br from-destructive/[0.12] to-card',
+        hero && tone === 'soon' && 'bg-gradient-to-br from-amber-400/[0.08] to-card',
+      )}
     >
-      <span className={cn(
-        'flex size-8 items-center justify-center rounded-full bg-secondary',
-        tone === 'urgent' && 'bg-destructive/15 text-destructive',
-        tone === 'soon' && 'bg-amber-400/15 text-amber-300',
-      )}>
-        <Icon className="size-4" aria-hidden="true" />
+      <span className="flex w-full min-w-0 items-center gap-2">
+        <span className={cn(
+          'flex shrink-0 items-center justify-center rounded-full bg-secondary',
+          hero ? 'size-10' : medium ? 'size-9' : 'size-7',
+          tone === 'urgent' && 'bg-destructive/15 text-destructive',
+          tone === 'soon' && 'bg-amber-400/15 text-amber-300',
+        )}>
+          <Icon className={hero ? 'size-5' : medium ? 'size-4' : 'size-3.5'} aria-hidden="true" />
+        </span>
+        {hero && <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{title}</span>}
+        {!hero && !medium && <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">{label}</span>}
+        {hero && action && <span className="shrink-0 rounded-full bg-foreground px-3 py-1.5 text-[13px] font-semibold text-background">{action}</span>}
       </span>
       <span className="w-full min-w-0">
-        <span className="block truncate text-[12px] text-muted-foreground">{label}</span>
-        <span className={cn('mt-0.5 block truncate text-[14px] font-medium tabular-nums', muted ? 'text-muted-foreground/70' : toneText(tone))}>{value}</span>
+        {medium && <span className="block truncate text-[13px] text-muted-foreground">{label}</span>}
+        <span className={cn(
+          'block truncate font-semibold tracking-[-0.02em] tabular-nums',
+          hero ? 'text-[2.25rem] leading-none' : medium ? 'mt-0.5 text-[1.25rem] leading-tight' : 'text-[14px] font-medium',
+          muted ? 'text-muted-foreground/70' : tone === 'done' ? 'text-emerald-400' : toneText(tone),
+        )}>{value}</span>
+        {(hero || medium) && meta && <span className={cn('mt-1.5 block truncate text-muted-foreground', hero ? 'text-[13px]' : 'text-[12px]')}>{meta}</span>}
       </span>
     </button>
   );
 }
+
+const iconFor = {MOT: ClipboardCheck, 'Road tax': Landmark, 'Insurance renewal': ShieldCheck, Service: Wrench, 'Tyre change': CircleDot};
+const shortLabel = {MOT: 'MOT', 'Road tax': 'Road tax', 'Insurance renewal': 'Insurance', Service: 'Service', 'Tyre change': 'Tyres', 'Finance payment': 'Finance', 'Insurance payment': 'Premium', 'Lease payment': 'Lease', 'Congestion charge': 'Congestion', 'Clean air zone': 'ULEZ / CAZ', 'Parking notice': 'Parking', 'Speeding notice': 'Speeding', 'Bus lane notice': 'PCN'};
+const MAX_CELLS = 12;
 
 export function Dashboard({account, openItem, openCar, openSetup, newItem, openBooking, go}) {
   const [selected, setSelected] = useState(0);
@@ -63,30 +78,57 @@ export function Dashboard({account, openItem, openCar, openSetup, newItem, openB
   const car = account.cars[carIndex];
   const items = activeItems(account).filter(item => item.car === carIndex);
   const find = category => items.find(item => item.category === category);
-  const tickets = items.filter(item => categoryOf(item.category).group === 'fines');
-  const overdue = items.filter(item => daysUntil(item.due) < 0).length;
-  const soon = items.filter(item => { const days = daysUntil(item.due); return days !== null && days >= 0 && days <= 30; }).length;
   const monthly = monthlyTotal(items);
-  const next = [...items.filter(isNotice), ...items.filter(item => !isNotice(item))]
-    .filter((item, i, list) => list.indexOf(item) === i).slice(0, 3);
   const booking = openBookings(account).find(entry => entry.car === carIndex);
   const progress = setupProgress(car);
 
-  const tile = (category, icon, label) => {
-    const item = find(category);
-    return (
-      <Tile
-        key={category}
-        icon={icon}
-        label={label}
-        value={item ? countdown(item.due) : 'Add date'}
-        tone={item && toneFor(item.due)}
-        muted={!item}
-        onClick={() => item ? openItem(item) : newItem({car: carIndex, category})}
-      />
-    );
-  };
-  const ticketTone = tickets.some(item => daysUntil(item.due) < 0) ? 'urgent' : tickets.length ? 'soon' : undefined;
+  // Everything worth a cell, with an urgency score (lower = more important).
+  const cells = [];
+  for (const item of items) {
+    const category = categoryOf(item.category);
+    const days = daysUntil(item.due);
+    if (category.group === 'fines' || category.group === 'payments' || iconFor[item.category]) {
+      cells.push({
+        key: `item-${item.index}`,
+        score: (days ?? 365) - (category.group === 'fines' ? 21 : 0),
+        icon: category.icon,
+        label: shortLabel[item.category] || itemTitle(item),
+        longLabel: itemTitle(item),
+        title: itemTitle(item),
+        value: countdown(item.due) || 'No date',
+        meta: [displayDate(item.due), formatMoney(item.amount)].filter(Boolean).join(' · '),
+        action: category.group === 'fines' ? 'Pay' : category.bookable ? 'Book' : undefined,
+        tone: toneFor(item.due),
+        onClick: () => openItem(item),
+      });
+    }
+  }
+  for (const category of Object.keys(iconFor)) {
+    if (!find(category)) {
+      cells.push({key: `add-${category}`, score: 10000, icon: iconFor[category], label: shortLabel[category], title: shortLabel[category], value: 'Add date', muted: true, onClick: () => newItem({car: carIndex, category})});
+    }
+  }
+  if (booking) {
+    const date = /^\d{4}-\d{2}-\d{2}/.exec(booking.slot || booking.dates?.[0] || '')?.[0];
+    cells.push({
+      key: `booking-${booking.id}`,
+      score: date ? daysUntil(date) + 3 : 30,
+      icon: CalendarCheck,
+      label: 'Booking',
+      longLabel: bookingTitle(booking),
+      title: bookingTitle(booking),
+      value: statusLabel(booking.status),
+      tone: booking.status === 'confirmed' ? 'done' : undefined,
+      meta: date ? `${statusLabel(booking.status)} · ${displayDate(date)}` : statusLabel(booking.status),
+      onClick: () => openBooking(booking.id),
+    });
+  }
+  cells.sort((a, b) => a.score - b.score);
+  cells.splice(cells.findIndex(cell => cell.muted) < 0 ? cells.length : cells.findIndex(cell => cell.muted), 0,
+    {key: 'monthly', score: 9999, icon: Banknote, label: 'Monthly', title: 'Monthly payments', value: formatMoney(monthly) || '£0', onClick: () => openCar(carIndex)});
+  const overflow = cells.length > MAX_CELLS ? cells.length - (MAX_CELLS - 1) : 0;
+  const shown = overflow ? cells.slice(0, MAX_CELLS - 1) : cells;
+  const sizeAt = index => index === 0 && !shown[0].muted ? 'hero' : index <= 2 && !shown[index].muted ? 'medium' : 'small';
 
   return (
     <>
@@ -125,47 +167,17 @@ export function Dashboard({account, openItem, openCar, openSetup, newItem, openB
         </button>
       )}
 
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <Stat label="Overdue" value={overdue} tone={overdue ? 'urgent' : undefined} />
-        <Stat label="Due in 30 days" value={soon} tone={soon ? 'soon' : undefined} />
-        <Stat label="Monthly" value={formatMoney(monthly) || '£0'} />
+      <div className="mt-3 grid grid-cols-6 gap-2">
+        {shown.map((cell, index) => {
+          const size = sizeAt(index);
+          return <Cell key={cell.key} size={size} {...cell} label={size === 'medium' && cell.longLabel ? cell.longLabel : cell.label} />;
+        })}
+        {overflow > 0 && (
+          <button type="button" onClick={() => openCar(carIndex)} className="col-span-2 flex cursor-pointer flex-col items-start justify-end gap-1 rounded-2xl border border-dashed border-white/15 p-3 text-left text-muted-foreground hover:text-foreground">
+            <span className="text-[14px] font-medium">+{overflow} more</span>
+          </button>
+        )}
       </div>
-
-      <div className="mt-2 grid grid-cols-3 gap-2">
-        {tile('MOT', ClipboardCheck, 'MOT')}
-        {tile('Road tax', Landmark, 'Road tax')}
-        {tile('Insurance renewal', ShieldCheck, 'Insurance')}
-        {tile('Service', Wrench, 'Service')}
-        {tile('Tyre change', CircleDot, 'Tyres')}
-        <Tile
-          icon={Ticket}
-          label="Tickets"
-          value={tickets.length ? `${tickets.length} open` : 'None'}
-          tone={ticketTone}
-          muted={!tickets.length}
-          onClick={() => tickets.length === 1 ? openItem(tickets[0]) : tickets.length ? openCar(carIndex) : go('scan')}
-        />
-      </div>
-
-      <h2 className="mt-5 mb-2 text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Next up</h2>
-      {next.length ? (
-        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card [&>button]:py-2.5">
-          {next.map(item => <ItemRow key={item.index} item={item} account={account} onOpen={openItem} />)}
-        </div>
-      ) : <p className="text-[14px] text-muted-foreground">Nothing due. Add dates from the tiles above.</p>}
-
-      {booking && (
-        <button
-          type="button"
-          onClick={() => openBooking(booking.id)}
-          className="mt-2 flex h-12 w-full cursor-pointer items-center gap-3 rounded-2xl border border-border bg-card px-4 text-left transition-colors hover:bg-white/[0.03]"
-        >
-          <CalendarCheck className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{bookingTitle(booking)}</span>
-          <span className={cn('shrink-0 text-[13px]', booking.status === 'confirmed' ? 'text-emerald-400' : 'text-muted-foreground')}>{statusLabel(booking.status)}</span>
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
-        </button>
-      )}
     </>
   );
 }
