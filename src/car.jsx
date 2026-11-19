@@ -1,11 +1,12 @@
 import {useEffect, useRef, useState} from 'react';
-import {CalendarDays, Camera, Check, ChevronsUpDown, CircleDot, FileImage, Gauge, RefreshCw, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
+import {CalendarDays, CalendarPlus, Camera, Check, ChevronsUpDown, CircleDot, FileImage, Gauge, RefreshCw, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {AddRow, Field, List, PageHeader, Plate, Row, Section, SectionAction, selectClass} from '@/components/parts';
 import {PrimaryButton} from '@/flow';
 import {categories, categoryOf, documentTypes, groups, itemTitle, repeatOptions} from '@/lib/categories';
 import {loadFile} from '@/lib/files';
+import {exportIcs} from '@/lib/ics';
 import {annualMiles, formatMiles, treadOf} from '@/lib/tyres';
 import {SetupCard} from '@/setup';
 import {addMonths, dateIn, daysUntil, displayDate, formatMoney, formatReg, relativeDays} from '@/lib/store';
@@ -341,6 +342,11 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
             <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => onDone(item.index)}>
               <Check className="size-4" aria-hidden="true" />
               {categoryOf(item.category).action || 'Mark done'}{nextDue ? ` · next ${displayDate(nextDue)}` : ''}
+            </Button>
+          )}
+          {existing && !item.done && item.due && (
+            <Button type="button" variant="outline" className="h-14 rounded-[13px] text-[15px] font-medium" onClick={() => exportIcs([item], account, itemTitle(item)).catch(() => {})}>
+              <CalendarPlus className="size-4" aria-hidden="true" />Add to calendar
             </Button>
           )}
           {existing && (
