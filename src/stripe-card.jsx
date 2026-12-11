@@ -39,19 +39,19 @@ function Form({customer, onSaved}) {
   return (
     <form onSubmit={submit} noValidate>
       <List>
-        <div className="px-4 py-[18px]">
-          <CardElement options={{hidePostalCode: false, style: {base: {color: '#fafafa', fontSize: '15px', fontFamily: 'Inter Variable, system-ui, sans-serif', '::placeholder': {color: '#71717a'}}, invalid: {color: '#f87171'}}}} />
+        <div className="px-4 py-5">
+          <CardElement options={{hidePostalCode: false, style: {base: {color: '#020202', fontSize: '17px', fontWeight: '600', fontFamily: 'Archivo, system-ui, sans-serif', '::placeholder': {color: '#7a7979'}}, invalid: {color: '#c42f2f'}}}} />
         </div>
       </List>
-      {error && <p role="alert" className="mt-2 px-1 text-sm text-destructive">{error}</p>}
-      <PrimaryButton type="submit" className="mt-4" disabled={busy || !stripe}><span className="font-semibold">{busy ? 'Saving…' : 'Save card'}</span></PrimaryButton>
+      {error && <p role="alert" className="f-error mt-3">{error}</p>}
+      <PrimaryButton type="submit" className="mt-6" disabled={busy || !stripe}>{busy ? 'Saving…' : 'Save card'}</PrimaryButton>
     </form>
   );
 }
 
 export default function StripeCardForm(props) {
   return (
-    <Elements stripe={getStripe()} options={{appearance: {theme: 'night'}}}>
+    <Elements stripe={getStripe()} options={{fonts: [{family: 'Archivo', src: `url(${window.location.origin}/fonts/Archivo-Variable.woff2)`, weight: '100 900'}], appearance: {theme: 'stripe'}}}>
       <Form {...props} />
     </Elements>
   );

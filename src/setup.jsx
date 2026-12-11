@@ -1,10 +1,9 @@
 import {useState} from 'react';
 import {AnimatePresence, motion} from 'motion/react';
-import {ArrowRight, Check, ChevronLeft, ImagePlus} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {List} from '@/components/parts';
+import {ArrowRight, Check, ChevronLeft, FileText, ImagePlus} from 'lucide-react';
+import {List, Plate} from '@/components/parts';
 import {DateRow, FormRow, inlineInput} from '@/car';
-import {PrimaryButton, Wordmark, ease} from '@/flow';
+import {PrimaryButton, Wordmark, easeBack} from '@/flow';
 import {addMonths, formatReg} from '@/lib/store';
 import {annualMiles, estimateTyreChange, formatMiles, mileageUnits, treadOptions} from '@/lib/tyres';
 import {cn} from '@/lib/utils';
@@ -20,14 +19,14 @@ function Choices({options, value, onChange}) {
             type="button"
             onClick={() => onChange(option.id)}
             aria-pressed={selected}
-            className="flex min-h-14 w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors duration-200 hover:bg-white/[0.03] focus-visible:bg-white/[0.04] focus-visible:outline-none"
+            className={cn('f-row f-row-btn', selected && 'bg-yellow hover:bg-yellow')}
           >
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-medium">{option.label}</span>
-              {option.detail && <span className="mt-0.5 block text-[13px] text-muted-foreground">{option.detail}</span>}
+              <span className="f-row-title">{option.label}</span>
+              {option.detail && <span className="f-row-meta">{option.detail}</span>}
             </span>
-            <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border border-white/20 transition-colors', selected && 'border-foreground bg-foreground text-background')}>
-              {selected && <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />}
+            <span className={cn('f-check is-radio', selected && 'is-on')}>
+              {selected && <Check aria-hidden="true" />}
             </span>
           </button>
         );
@@ -39,7 +38,7 @@ function Choices({options, value, onChange}) {
 function AmountRow({label = 'Monthly amount', value, onChange}) {
   return (
     <FormRow label={label} htmlFor="amount">
-      <span className="text-foreground/70">£</span>
+      <span className="font-display font-bold">£</span>
       <input id="amount" type="number" inputMode="decimal" min="0" step="0.01" value={value || ''} onChange={event => onChange(event.target.value)} placeholder="0.00" className={cn(inlineInput, 'w-auto min-w-14 flex-none tabular-nums [field-sizing:content]')} />
     </FormRow>
   );
@@ -47,11 +46,12 @@ function AmountRow({label = 'Monthly amount', value, onChange}) {
 
 function UploadRow({label, done, onFile, capture}) {
   return (
-    <label className="relative flex min-h-14 cursor-pointer items-center gap-3 px-4 transition-colors duration-200 hover:bg-white/[0.03] focus-within:bg-white/[0.04]">
-      <span className="flex-1 text-[15px]">{label}</span>
+    <label className="f-row f-row-btn relative focus-within:bg-[#fff6d6]">
+      <span className={cn('f-tile-ic is-sm', done ? 'bg-green' : 'bg-blue')}><FileText aria-hidden="true" /></span>
+      <span className="f-row-title flex-1">{label}</span>
       {done
-        ? <span className="flex items-center gap-1.5 text-[13px] text-emerald-400"><Check className="size-4" aria-hidden="true" />Added</span>
-        : <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><ImagePlus className="size-4" aria-hidden="true" />Add</span>}
+        ? <span className="f-pill pill-done"><Check aria-hidden="true" />Added</span>
+        : <span className="f-pill bg-paper"><ImagePlus aria-hidden="true" />Add</span>}
       <input
         type="file"
         accept="image/*,application/pdf"
@@ -67,7 +67,7 @@ function UploadRow({label, done, onFile, capture}) {
   );
 }
 
-const Gap = ({children}) => <div className="mt-4">{children}</div>;
+const Gap = ({children}) => <div className="mt-5">{children}</div>;
 const yesNo = (yes = 'Yes') => [{id: 'no', label: 'No'}, {id: 'yes', label: yes}];
 const setupDocs = ['V5C logbook', 'Insurance certificate', 'Driving licence', 'MOT certificate'];
 
@@ -173,21 +173,15 @@ export const setupSteps = [
             <input id="miles" type="number" inputMode="numeric" min="0" value={draft.value} onChange={event => set({value: event.target.value})} placeholder="0" className={cn(inlineInput, 'tabular-nums')} />
           </FormRow>
         </List>
-        <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-secondary p-1" role="radiogroup" aria-label="Per">
+        <div className="f-seg mt-4 grid-cols-3" role="radiogroup" aria-label="Per">
           {mileageUnits.map(unit => (
-            <button
-              key={unit.id}
-              type="button"
-              role="radio"
-              aria-checked={draft.per === unit.id}
-              onClick={() => set({per: unit.id})}
-              className={cn('h-10 cursor-pointer rounded-lg text-[14px] font-medium transition-colors duration-200', draft.per === unit.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-            >
-              {unit.label}
+            <button key={unit.id} type="button" role="radio" aria-checked={draft.per === unit.id} onClick={() => set({per: unit.id})}>
+              {draft.per === unit.id && <motion.span layoutId="seg-per" className="f-seg-thumb" transition={{duration: 0.35, ease: easeBack}} />}
+              <span className="relative">{unit.label}</span>
             </button>
           ))}
         </div>
-        {annualMiles(draft) && <p className="mt-3 px-1 text-[13px] text-muted-foreground tabular-nums">About {formatMiles(annualMiles(draft))}</p>}
+        {annualMiles(draft) && <p className="f-pill pill-info mt-4 text-[13px]">About {formatMiles(annualMiles(draft))}</p>}
       </>
     ),
     apply: draft => Number(draft.value) > 0 && {car: {mileage: {value: Number(draft.value), per: draft.per}}},
@@ -277,20 +271,13 @@ export const setupProgress = car => {
 export function SetupCard({car, onOpen, className}) {
   const {done, total, complete} = setupProgress(car);
   if (complete) return null;
+  // A slim strip: present on every screen that needs it, but never in the way.
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className={cn('mt-6 flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-border bg-card px-4 py-4 text-left transition-colors duration-200 hover:bg-white/[0.03] focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none', className)}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-medium">{done ? 'Finish setting up' : 'Set up'} {formatReg(car.reg)}</span>
-        <span className="mt-2.5 block h-1 overflow-hidden rounded-full bg-secondary">
-          <span className="block h-full rounded-full bg-foreground transition-[width] duration-500" style={{width: `${(done / total) * 100}%`}} />
-        </span>
-        <span className="mt-2 block text-[13px] text-muted-foreground tabular-nums">{done} of {total} done</span>
-      </span>
-      <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    <button type="button" onClick={onOpen} className={cn('f-card-sm f-press flex h-11 w-full items-center gap-3 rounded-full bg-paper px-4 text-left', className)}>
+      <span className="shrink-0 font-display text-[14px] font-bold">{done ? 'Finish setup' : 'Set up car'}</span>
+      <span className="f-meter h-3 min-w-0 flex-1"><i style={{width: `${Math.max(6, (done / total) * 100)}%`}} /></span>
+      <span className="shrink-0 font-display text-[14px] font-bold tabular-nums">{done}/{total}</span>
+      <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
     </button>
   );
 }
@@ -337,64 +324,66 @@ export function Setup({account, carIndex, only, onAnswer, onSkip, onUpload, onEx
   const upload = (type, file) => onUpload({car: carIndex, type, file});
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-6 pt-[max(env(safe-area-inset-top),0.75rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]">
-      <header className="grid h-14 grid-cols-[88px_1fr_88px] items-center">
-        <Button type="button" variant="ghost" size="icon-lg" className="-ml-2.5 size-11 rounded-full text-muted-foreground hover:text-foreground" onClick={() => move(index - 1)} aria-label="Back">
-          <ChevronLeft className="size-5" aria-hidden="true" />
-        </Button>
-        <Wordmark className="text-center text-[11px]" />
-        <Button type="button" variant="ghost" className="-mr-3 h-11 justify-self-end rounded-full px-3 text-[13px] text-muted-foreground hover:text-foreground" onClick={() => onExit()}>
-          Finish later
-        </Button>
-      </header>
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-paper px-5 pb-[max(env(safe-area-inset-bottom),1.5rem)]">
+      <div className="f-band mt-[max(env(safe-area-inset-top),0.75rem)] bg-yellow px-4 pt-3 pb-6">
+        <header className="flex h-14 items-center justify-between gap-3">
+          <button type="button" className="f-btn f-btn-secondary f-btn-icon" onClick={() => move(index - 1)} aria-label="Back">
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <Wordmark />
+          <button type="button" className="f-btn f-btn-secondary f-btn-sm" onClick={() => onExit()}>Later</button>
+        </header>
 
-      {steps.length > 1 && (
-        <div className="mt-2 grid gap-1" style={{gridTemplateColumns: `repeat(${steps.length}, 1fr)`}} role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={index + 1}>
-          {steps.map((item, i) => (
-            <span key={item.key} className="h-[3px] overflow-hidden rounded-full bg-secondary">
-              <motion.span
-                className={cn('block h-full origin-left rounded-full', car.setup?.[item.key] === 'skipped' && i !== index ? 'bg-muted-foreground/40' : 'bg-foreground')}
-                initial={false}
-                animate={{scaleX: i <= index || car.setup?.[item.key] === 'answered' ? 1 : 0}}
-                transition={{duration: 0.5, ease}}
-              />
-            </span>
-          ))}
-        </div>
-      )}
+        {steps.length > 1 && (
+          <div className="f-dots mt-5 flex-wrap" role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={index + 1}>
+            {steps.map((item, i) => (
+              <span key={item.key} className={cn('f-dot', i === index ? 'is-on' : car.setup?.[item.key] === 'answered' ? 'is-done' : car.setup?.[item.key] === 'skipped' ? 'bg-ink/25' : '')} />
+            ))}
+          </div>
+        )}
 
-      <form className="flex flex-1 flex-col" onSubmit={submit} noValidate>
         <AnimatePresence mode="wait" initial={false} custom={direction}>
           <motion.div
             key={step.key}
             custom={direction}
-            variants={{enter: d => ({opacity: 0, x: d * 28}), center: {opacity: 1, x: 0}, exit: d => ({opacity: 0, x: d * -28})}}
+            variants={{enter: d => ({opacity: 0, y: 12 * d}), center: {opacity: 1, y: 0}, exit: {opacity: 0, y: -12}}}
             initial="enter"
             animate="center"
             exit="exit"
-            transition={{duration: 0.32, ease}}
-            className="pt-[min(8vh,4rem)]"
+            transition={{duration: 0.45, ease: easeBack}}
+            className="relative mt-5"
           >
-            <p className="text-[13px] font-medium text-muted-foreground">
-              {formatReg(car.reg)}{steps.length > 1 ? ` · ${index + 1} of ${steps.length}` : ''}
+            <p className="flex flex-wrap items-center gap-2.5">
+              <Plate reg={car.reg} />
+              {steps.length > 1 && <span className="f-label">{index + 1} of {steps.length}</span>}
             </p>
-            <h1 className="mt-3 text-[2rem] leading-[1.12] font-semibold tracking-[-0.03em] text-balance">{step.question}</h1>
-            {step.hint && <p className="mt-3 text-[15px] leading-relaxed text-pretty text-muted-foreground">{step.hint}</p>}
-            <div className="mt-8">
-              {step.body({draft, set: changes => { setError(''); setDraft(current => ({...current, ...changes})); }, upload, hasDoc: ctx.hasDoc})}
-            </div>
-            {error && <p role="alert" className="mt-3 px-1 text-sm text-destructive">{error}</p>}
+            <h1 className="f-h1 mt-4 text-balance">{step.question}</h1>
+            {step.hint && <p className="mt-3 text-[16px] leading-relaxed font-semibold text-pretty">{step.hint}</p>}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      <form className="flex flex-1 flex-col" onSubmit={submit} noValidate>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={step.key}
+            initial={{opacity: 0, y: 16}}
+            animate={{opacity: 1, y: 0}}
+            exit={{opacity: 0, y: -8, transition: {duration: 0.15}}}
+            transition={{duration: 0.45, ease: easeBack, delay: 0.05}}
+            className="pt-8"
+          >
+            {step.body({draft, set: changes => { setError(''); setDraft(current => ({...current, ...changes})); }, upload, hasDoc: ctx.hasDoc})}
+            {error && <p role="alert" className="f-error mt-4">{error}</p>}
           </motion.div>
         </AnimatePresence>
 
-        <div className="mt-auto grid gap-2 pt-8">
+        <div className="mt-auto grid gap-4 pt-8">
           <PrimaryButton type="submit">
-            <span className="font-semibold">{last ? 'Done' : 'Continue'}</span>
-            <ArrowRight className="size-4" aria-hidden="true" />
+            {last ? 'Done' : 'Continue'}
+            <ArrowRight aria-hidden="true" />
           </PrimaryButton>
-          <Button type="button" variant="ghost" className="h-12 rounded-xl text-[15px] font-medium text-muted-foreground hover:text-foreground" onClick={skip}>
-            Skip for now
-          </Button>
+          <button type="button" className="f-link mx-auto text-[16px]" onClick={skip}>Skip for now</button>
         </div>
       </form>
     </div>

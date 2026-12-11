@@ -2,7 +2,8 @@ import {useRef, useState} from 'react';
 import {AnimatePresence, motion} from 'motion/react';
 import {CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, CreditCard, Trash2, X} from 'lucide-react';
 import {Plate} from '@/components/parts';
-import {PrimaryButton, ease} from '@/flow';
+import {PrimaryButton, ease, easeBack} from '@/flow';
+import {toneOfGroup} from '@/lib/theme';
 import {categories, categoryOf, groups, itemTitle} from '@/lib/categories';
 import {exportIcs} from '@/lib/ics';
 import {paidOn} from '@/lib/payments';
@@ -11,35 +12,25 @@ import {cn} from '@/lib/utils';
 
 const nextActions = ['Review notice', 'Pay', 'Challenge', 'Respond to notice', 'Pay fixed penalty', 'Other'];
 const longDate = date => date
-  ? new Intl.DateTimeFormat('en-GB', {weekday: 'short', day: 'numeric', month: 'long', year: 'numeric'}).format(new Date(date + 'T12:00'))
+  ? new Intl.DateTimeFormat('en-GB', {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}).format(new Date(date + 'T12:00'))
   : '';
 
 function Label({children}) {
-  return <h2 className="mb-2.5 px-1 text-[12px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{children}</h2>;
+  return <h2 className="f-label mb-3 px-0.5">{children}</h2>;
 }
 
 function Card({children, className}) {
-  return <div className={cn('rounded-2xl border border-border bg-card', className)}>{children}</div>;
+  return <div className={cn('f-card-sm', className)}>{children}</div>;
 }
 
 function Segmented({options, value, onChange, label}) {
   return (
-    <div className="grid gap-1 rounded-xl bg-secondary/70 p-1" style={{gridTemplateColumns: `repeat(${options.length}, 1fr)`}} role="radiogroup" aria-label={label}>
+    <div className="f-seg" style={{gridTemplateColumns: `repeat(${options.length}, 1fr)`}} role="radiogroup" aria-label={label}>
       {options.map(option => {
         const selected = option.value === value;
         return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              'relative h-10 cursor-pointer rounded-lg text-[13px] font-medium transition-colors duration-200',
-              selected ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {selected && <motion.span layoutId={`seg-${label}`} className="absolute inset-0 rounded-lg bg-card shadow-sm ring-1 ring-white/10" transition={{duration: 0.3, ease}} />}
+          <button key={option.value} type="button" role="radio" aria-checked={selected} onClick={() => onChange(option.value)}>
+            {selected && <motion.span layoutId={`seg-${label}`} className="f-seg-thumb" transition={{duration: 0.35, ease: easeBack}} />}
             <span className="relative">{option.label}</span>
           </button>
         );
@@ -50,15 +41,7 @@ function Segmented({options, value, onChange, label}) {
 
 function Chip({selected, children, onClick}) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={selected}
-      className={cn(
-        'inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors duration-200 focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none',
-        selected ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground',
-      )}
-    >
+    <button type="button" onClick={onClick} aria-pressed={selected} className="f-chip">
       {children}
     </button>
   );
@@ -69,42 +52,43 @@ function TypeSheet({open, value, onPick, onClose}) {
     <AnimatePresence>
       {open && (
         <>
-          <motion.div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" initial={{opacity: 0}} animate={{opacity: 1}} exit={{opacity: 0}} onClick={onClose} />
+          <motion.div className="fixed inset-0 z-50 bg-ink/50" initial={{opacity: 0}} animate={{opacity: 1}} exit={{opacity: 0}} transition={{duration: 0.25}} onClick={onClose} />
           <motion.div
             role="dialog"
             aria-label="Choose a type"
-            className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[82dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t border-white/10 bg-popover px-5 pt-3 pb-[max(env(safe-area-inset-bottom),1.25rem)]"
+            className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[84dvh] w-full max-w-md overflow-y-auto rounded-t-[22px] border-[3px] border-b-0 border-ink bg-cream px-5 pt-3 pb-[max(env(safe-area-inset-bottom),1.25rem)]"
             initial={{y: '100%'}}
             animate={{y: 0}}
             exit={{y: '100%'}}
-            transition={{duration: 0.38, ease}}
+            transition={{duration: 0.4, ease}}
           >
-            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
-            {groups.map(group => (
-              <section key={group.id} className="mb-5">
-                <Label>{group.label}</Label>
-                <div className="grid grid-cols-3 gap-2">
-                  {categories.filter(option => option.group === group.id).map(option => {
-                    const Icon = option.icon;
-                    const selected = option.id === value;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        onClick={() => onPick(option.id)}
-                        className={cn(
-                          'flex min-h-[84px] cursor-pointer flex-col items-start justify-between gap-2 rounded-2xl border p-3 text-left transition-colors duration-200',
-                          selected ? 'border-foreground/80 bg-white/[0.06]' : 'border-border bg-card hover:bg-white/[0.03]',
-                        )}
-                      >
-                        <Icon className="size-[18px]" aria-hidden="true" />
-                        <span className="text-[12px] leading-snug font-medium">{option.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
+            <div className="mx-auto mb-5 h-1.5 w-12 rounded-full bg-ink" />
+            {groups.map(group => {
+              const colour = toneOfGroup(group.id);
+              return (
+                <section key={group.id} className="mb-6">
+                  <Label>{group.label}</Label>
+                  <div className="grid grid-cols-3 gap-3">
+                    {categories.filter(option => option.group === group.id).map(option => {
+                      const Icon = option.icon;
+                      const selected = option.id === value;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          onClick={() => onPick(option.id)}
+                          aria-pressed={selected}
+                          className={cn('f-card-sm f-press flex min-h-[96px] flex-col items-start justify-between gap-2 p-2.5 text-left', selected ? 'bg-yellow' : 'bg-paper')}
+                        >
+                          <span className={cn('f-tile-ic is-sm', colour.bg, colour.fg)}><Icon aria-hidden="true" /></span>
+                          <span className="font-display text-[13px] leading-tight font-bold">{option.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
           </motion.div>
         </>
       )}
@@ -112,20 +96,13 @@ function TypeSheet({open, value, onPick, onClose}) {
   );
 }
 
-function ActionRow({icon: Icon, children, meta, onClick, destructive}) {
+function ActionRow({icon: Icon, children, meta, onClick, destructive, tile = 'bg-cream'}) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'flex min-h-14 w-full cursor-pointer items-center gap-3.5 px-4 text-left text-[15px] transition-colors duration-200 hover:bg-white/[0.03] focus-visible:bg-white/[0.04] focus-visible:outline-none',
-        destructive && 'text-destructive',
-      )}
-    >
-      <Icon className="size-[18px] shrink-0 opacity-80" aria-hidden="true" />
-      <span className="flex-1">{children}</span>
-      {meta && <span className="text-[13px] text-muted-foreground">{meta}</span>}
-      {!destructive && <ChevronRight className="size-4 text-muted-foreground/60" aria-hidden="true" />}
+    <button type="button" onClick={onClick} className={cn('f-row f-row-btn', destructive && 'text-red')}>
+      <span className={cn('f-tile-ic is-sm', destructive ? 'bg-urgent-tint' : tile)}><Icon aria-hidden="true" /></span>
+      <span className="f-row-title flex-1">{children}</span>
+      {meta && <span className="text-[14px] font-semibold text-ink-soft">{meta}</span>}
+      {!destructive && <ChevronRight className="f-chev size-5" aria-hidden="true" />}
     </button>
   );
 }
@@ -145,6 +122,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
   const dateRef = useRef(null);
   const category = categoryOf(categoryId);
   const Icon = category.icon;
+  const colour = toneOfGroup(category.group);
   const notice = Boolean(category.notice);
   const showAmount = category.amount || notice;
 
@@ -171,50 +149,58 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
   const canBook = onBook && category.bookable && !item.done;
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
-      <header className="sticky top-0 z-30 grid grid-cols-[44px_1fr_44px] items-center bg-background/80 px-3 pt-[max(env(safe-area-inset-top),0.5rem)] pb-1 backdrop-blur-xl">
-        <button type="button" onClick={onBack} aria-label="Close" className="flex size-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground">
-          <X className="size-5" aria-hidden="true" />
-        </button>
-        <span className="text-center text-[13px] font-medium text-muted-foreground">{existing ? 'Edit reminder' : notice ? 'New notice' : 'New reminder'}</span>
-      </header>
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-cream">
+      <div className={cn('f-band mx-5 mt-[max(env(safe-area-inset-top),0.75rem)] px-4 pt-3 pb-5', colour.bg === 'bg-purple' || colour.bg === 'bg-red-bright' ? 'bg-orange' : colour.bg)}>
+        <header className="flex h-14 items-center justify-between">
+          <button type="button" onClick={onBack} aria-label="Close" className="f-btn f-btn-secondary f-btn-icon">
+            <X aria-hidden="true" />
+          </button>
+          <span className="f-eyebrow">{existing ? 'Edit reminder' : notice ? 'New notice' : 'New reminder'}</span>
+          <span className="w-[46px]" />
+        </header>
 
-      <main className="flex-1 px-5 pb-36">
-        <motion.div initial={{opacity: 0, y: 10}} animate={{opacity: 1, y: 0}} transition={{duration: 0.4, ease}}>
-          {/* Hero */}
-          <div className="flex items-center gap-4 pt-4">
-            <span className="flex size-16 shrink-0 items-center justify-center rounded-[20px] bg-gradient-to-b from-white/[0.12] to-white/[0.04] ring-1 ring-white/10">
-              <Icon className="size-7" aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <button type="button" onClick={() => setSheet(true)} className="group flex max-w-full cursor-pointer items-center gap-1.5 text-left">
-                <span className="truncate text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]">{category.custom && title ? title : category.label}</span>
-                <ChevronDown className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
-              </button>
-              <div className="relative mt-2 inline-flex">
-                <Plate reg={account.cars[car]?.reg || ''} />
-                {account.cars.length > 1 && (
-                  <select aria-label="Vehicle" value={car} onChange={event => setCar(Number(event.target.value))} className="absolute inset-0 cursor-pointer opacity-0">
-                    {account.cars.map((entry, i) => <option key={entry.reg} value={i}>{entry.reg}</option>)}
-                  </select>
-                )}
-              </div>
+        <motion.div className="mt-6 flex items-center gap-4" initial={{opacity: 0, y: 12}} animate={{opacity: 1, y: 0}} transition={{duration: 0.45, ease: easeBack}}>
+          <motion.span
+            className={cn('f-tile-ic is-lg', colour.bg, colour.fg)}
+            initial={{rotate: 20, scale: 0.6}}
+            animate={{rotate: -5, scale: 1}}
+            transition={{duration: 0.42, ease: [0.3, 1.5, 0.6, 1], delay: 0.1}}
+          >
+            <Icon aria-hidden="true" />
+          </motion.span>
+          <div className="min-w-0 flex-1">
+            <button type="button" onClick={() => setSheet(true)} className="group flex max-w-full cursor-pointer items-center gap-1.5 text-left">
+              <span className="f-h1 truncate text-[1.5rem]">{category.custom && title ? title : category.label}</span>
+              <span className="grid size-8 shrink-0 place-items-center rounded-full border-[2.5px] border-ink bg-paper transition-transform duration-200 group-hover:translate-y-0.5"><ChevronDown className="size-4" aria-hidden="true" /></span>
+            </button>
+            <div className="relative mt-3 inline-flex">
+              <Plate reg={account.cars[car]?.reg || ''} />
+              {account.cars.length > 1 && (
+                <select aria-label="Vehicle" value={car} onChange={event => setCar(Number(event.target.value))} className="absolute inset-0 cursor-pointer opacity-0">
+                  {account.cars.map((entry, i) => <option key={entry.reg} value={i}>{entry.reg}</option>)}
+                </select>
+              )}
             </div>
           </div>
+        </motion.div>
 
-          {item.done && (
-            <p className="mt-5 inline-flex items-center gap-2 rounded-full bg-emerald-400/10 px-3 py-1.5 text-[13px] text-emerald-400">
-              <Check className="size-3.5" aria-hidden="true" />
-              {item.payment ? `Paid ${formatMoney(item.payment.total)} on ${paidOn(item.payment)}` : `Completed ${displayDate(item.lastDone || item.due)}`}
-            </p>
-          )}
-          {photo && <img className="mt-6 max-h-60 w-full rounded-2xl border border-border bg-card object-contain" src={photo} alt="Photo of the notice" />}
+        {item.done && (
+          <p className="f-stamp mt-6">
+            <b>{item.payment ? 'Paid' : 'Done'}</b>
+            {item.payment ? `${formatMoney(item.payment.total)} on ${paidOn(item.payment)}` : displayDate(item.lastDone || item.due)}
+          </p>
+        )}
+      </div>
+
+      <main className="flex-1 px-5 pt-2 pb-40">
+        <motion.div initial={{opacity: 0, y: 16}} animate={{opacity: 1, y: 0}} transition={{duration: 0.5, ease, delay: 0.1}}>
+          {photo && <img className="f-card-sm mt-7 max-h-60 w-full bg-paper object-contain" src={photo} alt="Photo of the notice" />}
 
           {category.custom && (
             <section className="mt-8">
               <Label>Name</Label>
               <Card>
-                <input value={title} onChange={event => { setTitle(event.target.value); setError(''); }} maxLength={60} placeholder="What needs doing?" className="h-14 w-full rounded-2xl bg-transparent px-4 text-[17px] outline-none placeholder:text-muted-foreground/50" />
+                <input value={title} onChange={event => { setTitle(event.target.value); setError(''); }} maxLength={60} placeholder="What needs doing?" className="h-16 w-full rounded-[11px] bg-transparent px-4 text-[18px] font-semibold outline-none placeholder:font-medium placeholder:text-ink/45" />
               </Card>
             </section>
           )}
@@ -222,15 +208,15 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
           {/* When */}
           <section className="mt-8">
             <Label>{notice ? 'Deadline' : category.group === 'payments' ? 'Next payment' : category.group === 'legal' ? 'Renewal date' : 'Due'}</Label>
-            <Card className={cn('p-4', error === 'Choose a date.' && 'border-destructive/50')}>
+            <Card className={cn('p-4', error === 'Choose a date.' && 'bg-urgent-tint')}>
               <button type="button" onClick={openPicker} className="flex w-full cursor-pointer items-center gap-3 text-left">
                 <span className="min-w-0 flex-1">
-                  <span className={cn('block truncate text-[1.375rem] leading-tight font-semibold tracking-[-0.02em]', !due && 'text-muted-foreground/60')}>
+                  <span className={cn('block truncate font-display text-[1.5rem] leading-tight font-bold tracking-[-0.02em]', !due && 'text-ink/50')}>
                     {due ? longDate(due) : 'Choose a date'}
                   </span>
-                  {due && <span className="mt-1 block text-[13px] text-muted-foreground">{relativeDays(due)}</span>}
+                  {due && <span className="f-pill pill-soon mt-2">{relativeDays(due)}</span>}
                 </span>
-                <span className="flex size-10 items-center justify-center rounded-full bg-secondary"><CalendarDays className="size-[18px]" aria-hidden="true" /></span>
+                <span className="f-tile-ic bg-yellow"><CalendarDays aria-hidden="true" /></span>
               </button>
               <input
                 ref={dateRef}
@@ -239,9 +225,9 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
                 onChange={event => { setDue(event.target.value); setError(''); }}
                 aria-label="Date"
                 tabIndex={-1}
-                className="pointer-events-none absolute h-px w-px opacity-0 [color-scheme:dark]"
+                className="pointer-events-none absolute h-px w-px opacity-0"
               />
-              <div className="-mx-4 mt-4 flex gap-2 overflow-x-auto border-t border-border px-4 pt-4 [scrollbar-width:none]">
+              <div className="-mx-4 mt-4 -mb-4 flex gap-2.5 overflow-x-auto border-t-[2.5px] border-ink px-4 pt-4 pb-4 [scrollbar-width:none]">
                 {quick.map(option => (
                   <Chip key={option.label} selected={due === option.date} onClick={() => { setDue(option.date); setError(''); }}>{option.label}</Chip>
                 ))}
@@ -261,7 +247,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
                 options={[{value: 0, label: 'Once'}, {value: 1, label: 'Monthly'}, {value: 12, label: 'Yearly'}, {value: 'more', label: 'Other'}]}
               />
               {repeatChoice === 'more' && (
-                <div className="mt-2 flex gap-2">
+                <div className="mt-4 flex flex-wrap gap-2.5">
                   {[3, 6, 24].map(months => (
                     <Chip key={months} selected={repeat === months} onClick={() => setRepeat(months)}>
                       Every {months === 24 ? '2 years' : `${months} months`}
@@ -276,8 +262,8 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
           {showAmount && (
             <section className="mt-6">
               <Label>{category.group === 'payments' ? 'Amount each time' : 'Amount'}</Label>
-              <Card className="flex items-baseline gap-0.5 px-4 py-3">
-                <span className={cn('text-[2rem] font-semibold tracking-[-0.03em]', amount === '' ? 'text-muted-foreground/40' : 'text-foreground')}>£</span>
+              <Card className="flex items-baseline gap-1 px-4 py-3">
+                <span className={cn('font-display text-[2.25rem] font-bold tracking-[-0.03em]', amount === '' ? 'text-ink/40' : 'text-ink')}>£</span>
                 <input
                   type="number"
                   inputMode="decimal"
@@ -287,7 +273,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
                   onChange={event => setAmount(event.target.value)}
                   placeholder="0.00"
                   aria-label="Amount in pounds"
-                  className="w-full min-w-0 bg-transparent text-[2rem] font-semibold tracking-[-0.03em] tabular-nums outline-none placeholder:text-muted-foreground/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                  className="w-full min-w-0 bg-transparent font-display text-[2.25rem] font-bold tracking-[-0.03em] tabular-nums outline-none placeholder:text-ink/35 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                 />
               </Card>
             </section>
@@ -297,7 +283,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
           {notice && (
             <section className="mt-6">
               <Label>Next step</Label>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2.5">
                 {nextActions.map(option => {
                   const value = option === 'Review notice' ? '' : option;
                   return <Chip key={option} selected={nextAction === value} onClick={() => setNextAction(value)}>{option}</Chip>;
@@ -316,7 +302,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
                 maxLength={300}
                 rows={notice || category.group === 'payments' ? 1 : 2}
                 placeholder="Optional"
-                className="block w-full resize-none rounded-2xl bg-transparent px-4 py-4 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/50 [field-sizing:content]"
+                className="block w-full resize-none rounded-[11px] bg-transparent px-4 py-4 text-[16px] leading-relaxed font-semibold outline-none placeholder:font-medium placeholder:text-ink/45 [field-sizing:content]"
               />
             </Card>
           </section>
@@ -324,15 +310,15 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
           {/* Actions on an existing item */}
           {existing && (
             <section className="mt-8">
-              <Card className="divide-y divide-border overflow-hidden">
-                {canBook && <ActionRow icon={CalendarCheck} onClick={() => onBook({car, types: [categoryId]})}>Book it in</ActionRow>}
+              <Card className="overflow-hidden [&>*+*]:border-t-[2.5px] [&>*+*]:border-ink">
+                {canBook && <ActionRow icon={CalendarCheck} tile="bg-blue" onClick={() => onBook({car, types: [categoryId]})}>Book it in</ActionRow>}
                 {!item.done && (
-                  <ActionRow icon={Check} meta={nextDue ? `Next ${displayDate(nextDue)}` : undefined} onClick={() => onDone(item.index)}>
+                  <ActionRow icon={Check} tile="bg-green" meta={nextDue ? `Next ${displayDate(nextDue)}` : undefined} onClick={() => onDone(item.index)}>
                     {category.action || 'Mark done'}
                   </ActionRow>
                 )}
                 {!item.done && item.due && (
-                  <ActionRow icon={CalendarPlus} onClick={() => exportIcs([item], account, itemTitle(item)).catch(() => {})}>Add to calendar</ActionRow>
+                  <ActionRow icon={CalendarPlus} tile="bg-yellow" onClick={() => exportIcs([item], account, itemTitle(item)).catch(() => {})}>Add to calendar</ActionRow>
                 )}
                 <ActionRow icon={Trash2} destructive onClick={() => { if (window.confirm('Delete this reminder?')) onDelete(item.index); }}>Delete</ActionRow>
               </Card>
@@ -342,18 +328,18 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
       </main>
 
       {/* Sticky footer */}
-      <footer className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-md bg-gradient-to-t from-background via-background/95 to-transparent px-5 pt-6 pb-[max(env(safe-area-inset-bottom),1rem)]">
-        {error && <p role="alert" className="mb-2 text-center text-sm text-destructive">{error}</p>}
+      <footer className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-md bg-gradient-to-t from-cream from-70% to-transparent px-5 pt-8 pb-[max(env(safe-area-inset-bottom),1rem)]">
+        {error && <p role="alert" className="f-error mb-3 justify-center">{error}</p>}
         {canPay ? (
-          <div className="grid grid-cols-[1fr_auto] gap-2">
+          <div className="grid grid-cols-[1fr_auto] gap-3">
             <PrimaryButton type="button" onClick={() => onPay(item)}>
-              <CreditCard className="size-4" aria-hidden="true" />
-              <span className="font-semibold">Pay {amount ? formatMoney(amount) : 'now'}</span>
+              <CreditCard aria-hidden="true" />
+              Pay {amount ? formatMoney(amount) : 'now'}
             </PrimaryButton>
-            <button type="button" onClick={save} className="h-14 cursor-pointer rounded-[13px] border border-border bg-card px-5 text-[15px] font-medium transition-colors hover:bg-white/[0.04]">Save</button>
+            <button type="button" onClick={save} className="f-btn f-btn-secondary">Save</button>
           </div>
         ) : (
-          <PrimaryButton type="button" onClick={save}><span className="font-semibold">{existing ? 'Save changes' : notice ? 'Save notice' : 'Save reminder'}</span></PrimaryButton>
+          <PrimaryButton type="button" onClick={save}>{existing ? 'Save changes' : notice ? 'Save notice' : 'Save reminder'}</PrimaryButton>
         )}
       </footer>
 

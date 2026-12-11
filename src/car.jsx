@@ -1,14 +1,15 @@
 import {useEffect, useRef, useState} from 'react';
-import {CalendarDays, Camera, Check, ChevronsUpDown, CircleDot, FileImage, Gauge, RefreshCw, FileText, FolderOpen, Plus, Trash2, Upload} from 'lucide-react';
-import {Badge} from '@/components/ui/badge';
-import {Button} from '@/components/ui/button';
-import {AddRow, Field, List, PageHeader, Plate, Row, Section, SectionAction, selectClass} from '@/components/parts';
+import {Banknote, CalendarDays, Camera, Check, Shapes, ShieldCheck, Ticket, Wrench, ChevronsUpDown, CircleDot, Download, FileImage, FileText, FolderOpen, Gauge, Plus, RefreshCw, Trash2, Upload, X} from 'lucide-react';
+import {AddRow, Disclosure, Field, List, PageHeader, Plate, Row, Section, selectClass} from '@/components/parts';
+import {groupTone, pillFor, toneOfGroup} from '@/lib/theme';
 import {categories, categoryOf, documentTypes, groups, itemTitle} from '@/lib/categories';
 import {loadFile} from '@/lib/files';
 import {annualMiles, formatMiles, treadOf} from '@/lib/tyres';
 import {SetupCard} from '@/setup';
 import {dateIn, daysUntil, displayDate, formatMoney, formatReg, relativeDays} from '@/lib/store';
 import {cn} from '@/lib/utils';
+
+const groupIcon = {fines: Ticket, legal: ShieldCheck, payments: Banknote, upkeep: Wrench, other: Shapes};
 
 const shortRepeat = months => ({1: 'monthly', 12: 'yearly'}[months] || `every ${months} months`);
 export const toneFor = due => {
@@ -26,30 +27,30 @@ export function ItemRow({item, account, showCar, onOpen}) {
     showCar && formatReg(account.cars[item.car]?.reg || ''),
     category.notice ? `${item.nextAction || 'Review notice'} by ${displayDate(item.due)}` : displayDate(item.due),
     formatMoney(item.amount),
+    item.source?.startsWith('demo') && 'Sample',
     Number(item.repeat) > 0 && shortRepeat(Number(item.repeat)),
   ].filter(Boolean);
+  const colour = toneOfGroup(category.group);
   return (
     <Row
       icon={category.icon}
-      tone={tone}
+      iconBg={colour.bg}
+      iconFg={colour.fg}
       title={itemTitle(item)}
       meta={bits.join(' · ')}
       trailing={(
-        <span className="flex shrink-0 flex-col items-end gap-1">
-          <span className={cn('text-[13px] tabular-nums', tone === 'urgent' ? 'font-medium text-destructive' : tone === 'soon' ? 'text-amber-300' : 'text-muted-foreground')}>{relativeDays(item.due)}</span>
-          {item.source?.startsWith('demo') && <Badge variant="secondary" className="text-[10px]">Sample</Badge>}
-        </span>
+        <span className={cn('f-pill shrink-0', pillFor(tone))}>{relativeDays(item.due)}</span>
       )}
       onClick={() => onOpen(item)}
     />
   );
 }
 
-function Stat({label, value, tone}) {
+function Stat({label, value, bg = 'bg-paper', fg = 'text-ink'}) {
   return (
-    <div className="rounded-2xl border border-border bg-card px-3.5 py-3">
-      <div className={cn('text-[1.375rem] leading-tight font-semibold tabular-nums', tone === 'urgent' && 'text-destructive', tone === 'soon' && 'text-amber-300')}>{value}</div>
-      <div className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{label}</div>
+    <div className={cn('f-card-sm px-3 py-3', bg, fg)}>
+      <div className="font-display text-[1.75rem] leading-none font-bold tracking-[-0.02em] tabular-nums">{value}</div>
+      <div className="mt-2 font-display text-[13px] leading-tight font-bold">{label}</div>
     </div>
   );
 }
@@ -57,15 +58,10 @@ function Stat({label, value, tone}) {
 function Chips({items, onPick}) {
   if (!items.length) return null;
   return (
-    <div className="mt-3 flex flex-wrap gap-2">
+    <div className="-mx-5 mt-4 flex gap-2 overflow-x-auto px-5 pt-0.5 pb-1.5 [scrollbar-width:none]">
       {items.map(category => (
-        <button
-          key={category.id}
-          type="button"
-          onClick={() => onPick(category.id)}
-          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[13px] text-muted-foreground transition-colors duration-200 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none"
-        >
-          <Plus className="size-3.5" aria-hidden="true" />{category.label}
+        <button key={category.id} type="button" onClick={() => onPick(category.id)} className="f-chip min-h-10 text-[14px]">
+          <Plus aria-hidden="true" />{category.label}
         </button>
       ))}
     </div>
@@ -79,7 +75,7 @@ function TyrePhoto({id}) {
     loadFile(id).then(blob => { if (blob) { made = URL.createObjectURL(blob); setUrl(made); } }).catch(() => {});
     return () => { if (made) URL.revokeObjectURL(made); };
   }, [id]);
-  return url ? <img src={url} alt="Tyre" className="size-10 shrink-0 rounded-lg object-cover" /> : null;
+  return url ? <img src={url} alt="Tyre" className="size-11 shrink-0 rounded-lg border-[2.5px] border-ink object-cover" /> : null;
 }
 
 function TyresSection({car, items, onUpdate, onOpen}) {
@@ -88,13 +84,18 @@ function TyresSection({car, items, onUpdate, onOpen}) {
   const miles = annualMiles(car.mileage);
   const known = tread || miles || car.tyres?.photo;
   return (
-    <Section title="Tyres" action={known && <SectionAction icon={RefreshCw} onClick={onUpdate}>Update</SectionAction>}>
+    <Disclosure
+      icon={CircleDot}
+      iconBg="bg-green"
+      title="Tyres"
+      summary={change ? `Change ${relativeDays(change.due).toLowerCase()}` : tread ? tread.label : 'Not checked yet'}
+    >
       <List>
         {known ? (
           <>
             <Row
               icon={CircleDot}
-              tone={toneFor(change?.due)}
+              iconBg="bg-green"
               title={tread ? tread.label : 'Tread not checked'}
               meta={[miles && formatMiles(miles), car.tyres?.checked && `Checked ${displayDate(car.tyres.checked)}`].filter(Boolean).join(' · ') || 'Add your mileage for an estimate'}
               trailing={car.tyres?.photo && <TyrePhoto id={car.tyres.photo} />}
@@ -103,8 +104,9 @@ function TyresSection({car, items, onUpdate, onOpen}) {
             {!change && tread && !miles && <AddRow icon={Gauge} onClick={onUpdate}>Add mileage to estimate a change date</AddRow>}
           </>
         ) : <AddRow icon={CircleDot} onClick={onUpdate}>Check your tyres</AddRow>}
+        {known && <AddRow icon={RefreshCw} onClick={onUpdate}>Update tread or mileage</AddRow>}
       </List>
-    </Section>
+    </Disclosure>
   );
 }
 
@@ -123,73 +125,96 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs, ope
   if (!car) return null;
   return (
     <>
-      <PageHeader onBack={() => go('dashboard')} backLabel="Home" title="Everything for this car">
-        <Plate reg={car.reg} className="mt-4 h-11 [&>span:last-child]:px-3.5 [&>span:last-child]:text-[22px]" />
+      <PageHeader
+        onBack={() => go('dashboard')}
+        backLabel="Home"
+        tone="yellow"
+        title="Everything for this car"
+        description="Every date, charge, booking and document for this car. Tap a section to open it."
+      >
+        <Plate reg={car.reg} size="lg" className="mt-4" />
+        <SetupCard car={car} onOpen={() => openSetup(carIndex)} className="mt-4" />
       </PageHeader>
 
-      <SetupCard car={car} onOpen={() => openSetup(carIndex)} />
-
-      <div className="mt-6 grid grid-cols-3 gap-2.5">
-        <Stat label="Overdue" value={overdue} tone={overdue ? 'urgent' : undefined} />
-        <Stat label="Due in 30 days" value={soon} tone={soon ? 'soon' : undefined} />
-        <Stat label="Monthly payments" value={formatMoney(monthly) || '£0'} />
+      <div className="mt-5 grid grid-cols-3 gap-3">
+        <Stat label="Overdue" value={overdue} bg={overdue ? 'bg-red' : 'bg-paper'} fg={overdue ? 'text-white' : 'text-ink'} />
+        <Stat label="Due in 30 days" value={soon} bg={soon ? 'bg-yellow' : 'bg-paper'} />
+        <Stat label="Monthly" value={formatMoney(monthly) || '£0'} bg="bg-purple" fg="text-white" />
       </div>
 
-      {groups.filter(group => group.id !== 'other' || items.some(item => categoryOf(item.category).group === 'other')).map(group => {
-        // Tyre changes live in the Tyres section.
-        const groupItems = items.filter(item => categoryOf(item.category).group === group.id && item.category !== 'Tyre change');
-        const missing = group.id === 'fines'
-          ? categories.filter(category => category.group === 'fines')
-          : categories.filter(category => category.group === group.id && !category.custom && !tracked.has(category.id) && category.id !== 'Tyre change');
-        const handled = group.id === 'fines' ? finesDone : [];
-        const handledTotal = handled.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-        return (
-          <Section key={group.id} title={group.label} action={<SectionAction icon={Plus} onClick={() => newItem({car: carIndex, group: group.id})}>Add</SectionAction>}>
-            {(groupItems.length > 0 || group.id === 'fines') && (
-              <List>
-                {groupItems.map(item => <ItemRow key={item.index} item={item} account={account} onOpen={openItem} />)}
-                {group.id === 'fines' && <AddRow icon={Camera} onClick={() => go('scan')}>Scan a ticket or notice</AddRow>}
-              </List>
-            )}
-            {!groupItems.length && group.id !== 'fines' && <p className="text-[15px] text-muted-foreground">Nothing tracked yet.</p>}
-            {handled.length > 0 && (
-              <p className="mt-3 px-1 text-[13px] text-muted-foreground">
-                {handled.length} handled{handledTotal ? ` · ${formatMoney(handledTotal)} paid` : ''}
-              </p>
-            )}
-            <Chips items={missing} onPick={category => newItem({car: carIndex, category})} />
-          </Section>
-        );
-      })}
+      <div className="mt-5">
+        {groups.filter(group => group.id !== 'other' || items.some(item => categoryOf(item.category).group === 'other')).map((group, n) => {
+          // Tyre changes live in the Tyres section.
+          const groupItems = items.filter(item => categoryOf(item.category).group === group.id && item.category !== 'Tyre change');
+          const missing = group.id === 'fines'
+            ? categories.filter(category => category.group === 'fines')
+            : categories.filter(category => category.group === group.id && !category.custom && !tracked.has(category.id) && category.id !== 'Tyre change');
+          const handled = group.id === 'fines' ? finesDone : [];
+          const handledTotal = handled.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+          const first = groupItems.slice().sort((a, b) => (daysUntil(a.due) ?? 9999) - (daysUntil(b.due) ?? 9999))[0];
+          const firstTone = first ? toneFor(first.due) : null;
+          const colour = groupTone[group.id];
+          return (
+            <Disclosure
+              key={group.id}
+              className={n === 0 ? 'mt-0' : undefined}
+              icon={groupIcon[group.id]}
+              iconBg={colour.bg}
+              iconFg={colour.fg}
+              title={group.label}
+              summary={groupItems.length ? `${groupItems.length} tracked${first.due ? ` · next ${relativeDays(first.due).toLowerCase()}` : ''}` : group.id === 'fines' ? 'No open tickets' : 'Nothing tracked yet'}
+              badge={(firstTone === 'urgent' || firstTone === 'soon') && <span className={cn('f-pill shrink-0', pillFor(firstTone))}>{firstTone === 'urgent' ? 'Now' : 'Soon'}</span>}
+              defaultOpen={firstTone === 'urgent' || firstTone === 'soon'}
+            >
+              {(groupItems.length > 0 || group.id === 'fines') && (
+                <List>
+                  {groupItems.map(item => <ItemRow key={item.index} item={item} account={account} onOpen={openItem} />)}
+                  {group.id === 'fines' && <AddRow icon={Camera} onClick={() => go('scan')}>Scan a ticket or notice</AddRow>}
+                </List>
+              )}
+              {handled.length > 0 && (
+                <p className="mt-3 flex items-center gap-2 text-[15px] font-semibold">
+                  <span className="f-pill pill-done"><Check aria-hidden="true" />Handled</span>
+                  {handled.length}{handledTotal ? ` · ${formatMoney(handledTotal)} paid` : ''}
+                </p>
+              )}
+              <Chips items={missing} onPick={category => newItem({car: carIndex, category})} />
+            </Disclosure>
+          );
+        })}
 
-      <TyresSection car={car} items={items} onUpdate={() => openSetup(carIndex, ['mileage', 'tyres'])} onOpen={openItem} />
+        <TyresSection car={car} items={items} onUpdate={() => openSetup(carIndex, ['mileage', 'tyres'])} onOpen={openItem} />
 
-      {bookings}
+        {bookings}
 
-      <Section title="Something else?">
-        <List>
-          <AddRow icon={Plus} onClick={() => newItem({car: carIndex, category: 'Other'})}>Add your own reminder</AddRow>
-        </List>
-      </Section>
-
-      <Section title="Documents" action={docs.length > 0 && <SectionAction icon={FolderOpen} onClick={() => openDocs(carIndex)}>View all</SectionAction>}>
-        <List>
-          {docs.slice(-3).reverse().map(doc => (
-            <Row key={doc.id} icon={doc.mime?.startsWith('image/') ? FileImage : FileText} title={doc.type} meta={`${doc.name} · ${displayDate(doc.added)}`} onClick={() => openDocs(carIndex, doc.id)} />
-          ))}
-          <AddRow icon={Upload} onClick={() => openDocs(carIndex)}>{docs.length ? 'Add a document' : 'Store V5C, insurance, MOT and more'}</AddRow>
-        </List>
-      </Section>
-
-      {done.length > 0 && (
-        <Section title="Recently completed">
+        <Disclosure
+          icon={FolderOpen}
+          iconBg="bg-blue"
+          title="Documents"
+          summary={docs.length ? `${docs.length} stored · latest ${docs[docs.length - 1].type}` : 'Store V5C, insurance, MOT and more'}
+        >
           <List>
-            {done.map(item => (
-              <Row key={item.index} icon={Check} title={itemTitle(item)} meta={`Done ${displayDate(item.lastDone || item.due)}`} onClick={() => openItem(item)} />
+            {docs.slice(-3).reverse().map(doc => (
+              <Row key={doc.id} icon={doc.mime?.startsWith('image/') ? FileImage : FileText} iconBg="bg-blue" title={doc.type} meta={`${doc.name} · ${displayDate(doc.added)}`} onClick={() => openDocs(carIndex, doc.id)} />
             ))}
+            <AddRow icon={Upload} onClick={() => openDocs(carIndex)}>{docs.length ? 'All documents' : 'Add a document'}</AddRow>
           </List>
-        </Section>
-      )}
+        </Disclosure>
+
+        {done.length > 0 && (
+          <Disclosure icon={Check} iconBg="bg-green" title="Recently completed" summary={`${done.length} done · latest ${itemTitle(done[0])}`}>
+            <List>
+              {done.map(item => (
+                <Row key={item.index} icon={Check} iconBg="bg-green" title={itemTitle(item)} meta={`Done ${displayDate(item.lastDone || item.due)}`} onClick={() => openItem(item)} />
+              ))}
+            </List>
+          </Disclosure>
+        )}
+      </div>
+
+      <button type="button" onClick={() => newItem({car: carIndex, category: 'Other'})} className="f-btn f-btn-secondary f-btn-block mt-6">
+        <Plus aria-hidden="true" />Add your own reminder
+      </button>
     </>
   );
 }
@@ -199,10 +224,10 @@ export function FormRow({label, htmlFor, children, onClick}) {
   return (
     <div
       onClick={onClick}
-      className={cn('relative flex min-h-14 items-center gap-4 px-4', onClick && 'cursor-pointer transition-colors duration-200 hover:bg-white/[0.03] active:bg-white/[0.05]')}
+      className={cn('relative flex min-h-16 items-center gap-4 px-4', onClick && 'f-row-btn')}
     >
-      <label htmlFor={htmlFor} className="shrink-0 text-[15px]">{label}</label>
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-right text-[15px] text-muted-foreground">{children}</div>
+      <label htmlFor={htmlFor} className="shrink-0 font-display text-[16px] font-semibold">{label}</label>
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right text-[16px] font-semibold">{children}</div>
     </div>
   );
 }
@@ -212,21 +237,21 @@ export function SelectRow({label, id, display, value, onChange, name, children})
   return (
     <FormRow label={label} htmlFor={id}>
       <span className="truncate">{display}</span>
-      <ChevronsUpDown className="size-4 shrink-0 opacity-60" aria-hidden="true" />
+      <ChevronsUpDown className="size-5 shrink-0" aria-hidden="true" />
       <select id={id} name={name} value={value} onChange={onChange} className="absolute inset-0 cursor-pointer opacity-0">{children}</select>
     </FormRow>
   );
 }
 
-export const inlineInput = 'w-full min-w-0 bg-transparent text-right text-[15px] text-foreground outline-none placeholder:text-muted-foreground/60';
+export const inlineInput = 'w-full min-w-0 bg-transparent text-right text-[16px] font-semibold text-ink outline-none placeholder:font-medium placeholder:text-ink/45';
 
 export function DateRow({label, id, value, onChange, error, placeholder = 'Choose'}) {
   const ref = useRef(null);
   const open = () => { try { ref.current.showPicker(); } catch { ref.current.focus(); } };
   return (
     <FormRow label={label} htmlFor={id} onClick={open}>
-      <span className={cn('truncate', value ? 'text-foreground' : error ? 'text-destructive' : '')}>{value ? displayDate(value) : placeholder}</span>
-      <CalendarDays className="size-4 shrink-0 opacity-60" aria-hidden="true" />
+      <span className={cn('truncate', !value && (error ? 'text-red' : 'text-ink/60'))}>{value ? displayDate(value) : placeholder}</span>
+      <span className="f-tile-ic is-sm bg-yellow"><CalendarDays aria-hidden="true" /></span>
       <input
         ref={ref}
         id={id}
@@ -234,7 +259,7 @@ export function DateRow({label, id, value, onChange, error, placeholder = 'Choos
         value={value}
         onChange={event => onChange(event.target.value)}
         aria-invalid={Boolean(error)}
-        className="pointer-events-none absolute right-4 bottom-0 h-px w-px opacity-0 [color-scheme:dark]"
+        className="pointer-events-none absolute right-4 bottom-0 h-px w-px opacity-0"
         tabIndex={-1}
       />
     </FormRow>
@@ -269,16 +294,22 @@ export function Documents({account, carIndex, focus, go, onAdd, onDelete}) {
 
   return (
     <>
-      <PageHeader onBack={() => go('car')} backLabel={formatReg(car?.reg || '')} title="Documents" />
+      <PageHeader
+        onBack={() => go('car')}
+        backLabel={formatReg(car?.reg || '')}
+        tone="blue"
+        title="Documents"
+        description="V5C, insurance, MOT certificates and receipts, kept on this phone."
+      />
 
-      <div className="mt-8 grid gap-3">
+      <div className="mt-8 grid gap-4">
         <Field label="Document type" htmlFor="docType">
           <select id="docType" value={type} onChange={event => setType(event.target.value)} className={selectClass}>
             {documentTypes.map(option => <option key={option}>{option}</option>)}
           </select>
         </Field>
-        <label className="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[13px] border border-dashed border-white/20 bg-card text-[15px] font-medium transition-colors duration-200 hover:border-white/35 focus-within:ring-[3px] focus-within:ring-ring/60">
-          <Upload className="size-4" aria-hidden="true" />Take a photo or choose a file
+        <label className="f-btn f-btn-primary f-btn-block focus-within:outline-3 focus-within:outline-offset-3 focus-within:outline-ink">
+          <Upload aria-hidden="true" />Take a photo or choose a file
           <input
             type="file"
             accept="image/*,application/pdf"
@@ -291,25 +322,25 @@ export function Documents({account, carIndex, focus, go, onAdd, onDelete}) {
             }}
           />
         </label>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="f-error">{error}</p>}
       </div>
 
       {viewing && (
-        <div ref={viewerRef} className="mt-8 scroll-mt-4 overflow-hidden rounded-2xl border border-border bg-card">
+        <div ref={viewerRef} className="f-card f-pop mt-8 scroll-mt-4 overflow-hidden">
+          <div className="flex items-center gap-2 border-b-[3px] border-ink bg-blue px-4 py-3 font-display text-[16px] font-bold">{viewing.doc.type}</div>
           {viewing.doc.mime?.startsWith('image/')
-            ? <img src={viewing.url} alt={viewing.doc.type} className="max-h-[60vh] w-full object-contain" />
-            : <div className="flex flex-col items-center gap-2 px-4 py-8 text-center"><FileText className="size-8 text-muted-foreground" aria-hidden="true" /><span className="text-[15px] font-medium">{viewing.doc.name}</span></div>}
-          <div className="flex gap-2 border-t border-border p-2">
-            <Button asChild variant="ghost" className="h-11 flex-1 rounded-xl"><a href={viewing.url} download={viewing.doc.name}>Download</a></Button>
-            <Button
+            ? <img src={viewing.url} alt={viewing.doc.type} className="max-h-[60vh] w-full bg-cream object-contain" />
+            : <div className="flex flex-col items-center gap-3 bg-cream px-4 py-10 text-center"><span className="f-tile-ic is-lg bg-paper"><FileText aria-hidden="true" /></span><span className="text-[16px] font-semibold">{viewing.doc.name}</span></div>}
+          <div className="grid grid-cols-3 gap-2.5 border-t-[3px] border-ink p-3">
+            <a href={viewing.url} download={viewing.doc.name} className="f-btn f-btn-secondary f-btn-sm"><Download aria-hidden="true" />Save</a>
+            <button
               type="button"
-              variant="ghost"
-              className="h-11 flex-1 rounded-xl text-destructive hover:text-destructive"
+              className="f-btn f-btn-danger f-btn-sm"
               onClick={() => { if (window.confirm('Delete this document?')) { onDelete(viewing.doc.id); setViewing(null); } }}
             >
-              <Trash2 className="size-4" aria-hidden="true" />Delete
-            </Button>
-            <Button type="button" variant="ghost" className="h-11 flex-1 rounded-xl" onClick={() => setViewing(null)}>Close</Button>
+              <Trash2 aria-hidden="true" />Delete
+            </button>
+            <button type="button" className="f-btn f-btn-secondary f-btn-sm" onClick={() => setViewing(null)}><X aria-hidden="true" />Close</button>
           </div>
         </div>
       )}
@@ -321,6 +352,7 @@ export function Documents({account, carIndex, focus, go, onAdd, onDelete}) {
               <Row
                 key={doc.id}
                 icon={doc.mime?.startsWith('image/') ? FileImage : FileText}
+                iconBg="bg-blue"
                 title={doc.type}
                 meta={`${doc.name} · ${displayDate(doc.added)}`}
                 onClick={() => view(doc)}

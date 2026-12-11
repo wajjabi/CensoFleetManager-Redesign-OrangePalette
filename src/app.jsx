@@ -1,7 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {AnimatePresence, MotionConfig, motion} from 'motion/react';
-import {Camera, CircleCheck, CircleUserRound, House, Plus, ScanLine} from 'lucide-react';
-import {Button} from '@/components/ui/button';
+import {Check, CircleUserRound, House, ImageUp, Plus, ScanLine} from 'lucide-react';
 import {PageHeader} from '@/components/parts';
 import {CarPage, Documents, blankItem, today} from '@/car';
 import {ItemEditor} from '@/editor';
@@ -13,7 +12,7 @@ import {Checkout} from '@/payments';
 import {BookingDetail, BookingRequest, BookingsSection, useBookingSync} from '@/booking';
 import {sendBooking, sendCancel} from '@/lib/bookings';
 import {estimateTyreChange} from '@/lib/tyres';
-import {StepFlow, Welcome, ease, nameStep, phoneInput, regInput} from '@/flow';
+import {StepFlow, Welcome, easeBack, nameStep, phoneInput, regInput} from '@/flow';
 import {prototypeAuth, sendCode, verifyCode} from '@/lib/auth';
 import {api, getToken, hasApi, setToken} from '@/lib/api';
 import {pullAccount, pushAccount} from '@/lib/sync';
@@ -23,7 +22,6 @@ import {
   addMonths, dateIn, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
   uid, writeStore,
 } from '@/lib/store';
-import {cn} from '@/lib/utils';
 
 const newNotice = {category: 'Parking notice', car: 0, detail: '', due: '', nextAction: 'Pay'};
 const validReg = value => /^[A-Z0-9]{2,8}$/.test(normaliseReg(value));
@@ -37,6 +35,7 @@ export function App() {
   const [docFocus, setDocFocus] = useState(null);
   const [back, setBack] = useState('dashboard');
   const [setupOnly, setSetupOnly] = useState(null);
+  const [setupFrom, setSetupFrom] = useState('dashboard');
   const [photo, setPhoto] = useState('');
   const [toast, setToast] = useState('');
   const [booking, setBooking] = useState(null);
@@ -249,10 +248,12 @@ export function App() {
   function openSetup(index, only = null) {
     setCarIndex(index);
     setSetupOnly(only);
+    setSetupFrom(page === 'car' ? 'car' : 'dashboard');
     go('setup');
   }
   function exitSetup(finished) {
-    const destination = setupOnly ? 'car' : finished ? 'car' : 'dashboard';
+    // A single question returns to where it was asked; the full run ends on the car page.
+    const destination = setupOnly ? setupFrom : finished ? 'car' : 'dashboard';
     go(destination);
     if (finished && !setupOnly) setToast('You’re all set up.');
   }
@@ -350,7 +351,7 @@ export function App() {
   } else {
     screen = (
       <AppFrame page={page} back={back} go={go}>
-        {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} openSetup={openSetup} newItem={newItem} openBooking={id => openBooking({id})} />}
+        {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} openSetup={openSetup} newItem={newItem} openDocs={openDocs} openBooking={id => openBooking({id})} bookService={car => openBooking({draft: {car, types: ['Service']}})} />}
         {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} openSetup={openSetup} bookings={<BookingsSection account={account} carIndex={carIndex} onOpen={id => openBooking({id})} onBook={() => openBooking({draft: {car: carIndex, types: ['Service']}})} />} />}
         {page === 'book' && booking?.draft && <BookingRequest account={account} draft={booking.draft} onBack={() => go(booking.from)} onSubmit={requestBooking} />}
         {page === 'booking' && viewing && <BookingDetail account={account} booking={viewing} backLabel={booking.from === 'dashboard' ? 'Home' : formatReg(account.cars[viewing.car]?.reg || '')} onBack={() => go(booking.from)} onCancel={cancelBooking} />}
@@ -378,13 +379,13 @@ function Toast({message, onDismiss}) {
           <motion.button
             type="button"
             onClick={onDismiss}
-            initial={{opacity: 0, y: -16, scale: 0.98}}
-            animate={{opacity: 1, y: 0, scale: 1}}
-            exit={{opacity: 0, y: -12, transition: {duration: 0.18}}}
-            transition={{duration: 0.35, ease}}
-            className="pointer-events-auto flex min-h-11 items-center gap-2.5 rounded-full border border-white/10 bg-popover/90 py-2.5 pr-4 pl-3 text-left text-sm font-medium shadow-2xl shadow-black/50 backdrop-blur-xl"
+            initial={{opacity: 0, scale: 0.6, y: -8}}
+            animate={{opacity: 1, scale: 1, y: 0}}
+            exit={{opacity: 0, y: -12, transition: {duration: 0.2}}}
+            transition={{duration: 0.45, ease: easeBack}}
+            className="f-card-sm pointer-events-auto flex min-h-14 w-full items-center gap-3 py-2.5 pr-4 pl-2.5 text-left text-[15px] font-semibold"
           >
-            <CircleCheck className="size-4 shrink-0 text-emerald-400" aria-hidden="true" />
+            <span className="f-tile-ic is-sm bg-green"><Check className="[animation:swing-a_.42s_var(--ease-swing)_.1s_both]" aria-hidden="true" /></span>
             {message}
           </motion.button>
         )}
@@ -395,35 +396,49 @@ function Toast({message, onDismiss}) {
 
 function AppFrame({page, back, go, children}) {
   const tabs = [
-    {id: 'dashboard', label: 'Home', icon: House},
-    {id: 'scan', label: 'Scan notice', icon: ScanLine},
-    {id: 'account', label: 'Account', icon: CircleUserRound},
+    // Each tab has its own pill colour; the pill blends from one to the next as it slides.
+    {id: 'dashboard', label: 'Home', icon: House, pill: '#ef6b32'},
+    {id: 'scan', label: 'Scan notice', icon: ScanLine, pill: '#69d3fa'},
+    {id: 'account', label: 'Account', icon: CircleUserRound, pill: '#5cf1a4'},
   ];
+  const section = page === 'review' && (back === 'scan' || back === 'account') ? back : page;
+  const active = section === 'scan' ? 1 : section === 'account' ? 2 : 0;
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
-      <main className="flex-1 px-5 pt-[max(env(safe-area-inset-top),0.75rem)] pb-8">
-        <motion.div key={page} initial={{opacity: 0, y: 8}} animate={{opacity: 1, y: 0}} transition={{duration: 0.35, ease}}>
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-paper">
+      <main className="flex-1 px-5 pb-10">
+        <div key={page} className="f-stack">
           {children}
-        </motion.div>
+        </div>
       </main>
-      <nav aria-label="Main" className="sticky bottom-0 z-40 border-t border-border bg-background/80 px-5 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)] backdrop-blur-xl">
-        <div className="grid grid-cols-3 gap-2">
-          {tabs.map(({id, label, icon: Icon}) => {
-            const section = page === 'review' && (back === 'scan' || back === 'account') ? back : page;
-            const current = id === 'dashboard' ? section !== 'scan' && section !== 'account' : section === id;
+      <nav aria-label="Main" className="sticky bottom-0 z-40 bg-gradient-to-t from-paper from-60% to-transparent px-4 pt-4 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
+        <div className="f-card-sm relative grid grid-cols-3 rounded-[22px] p-1">
+          {/* One pill that slides under the current tab, changing colour on the way. */}
+          <motion.span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/3)] p-1"
+            initial={false}
+            animate={{x: `${active * 100}%`}}
+            transition={{duration: 0.4, ease: easeBack}}
+          >
+            <motion.span
+              className="block size-full rounded-[16px] border-[3px] border-ink shadow-hard-3"
+              initial={false}
+              animate={{backgroundColor: tabs[active].pill}}
+              transition={{duration: 0.35, ease: 'linear'}}
+            />
+          </motion.span>
+          {tabs.map(({id, label, icon: Icon}, index) => {
+            const current = index === active;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => go(id)}
                 aria-current={current ? 'page' : undefined}
-                className={cn(
-                  'flex h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60',
-                  current ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-                )}
+                className="group relative flex h-14 cursor-pointer flex-col items-center justify-center gap-0.5 font-display text-[12px] font-bold focus-visible:outline-none"
               >
-                <Icon className="size-[22px]" strokeWidth={current ? 2.2 : 1.8} aria-hidden="true" />
-                {label}
+                <Icon className="relative size-[22px] transition-transform duration-200 [transition-timing-function:var(--ease-back)] group-hover:-translate-y-0.5 group-active:scale-90" aria-hidden="true" />
+                <span className="relative">{label}</span>
               </button>
             );
           })}
@@ -436,11 +451,16 @@ function AppFrame({page, back, go, children}) {
 function Scan({go, openNotice}) {
   return (
     <>
-      <PageHeader onBack={() => go('dashboard')} title="Scan a notice" />
-      <label className="mt-8 flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-white/20 bg-card text-center transition-colors duration-200 hover:border-white/35 focus-within:ring-[3px] focus-within:ring-ring/60">
-        <span className="flex size-14 items-center justify-center rounded-full bg-secondary"><Camera className="size-6" aria-hidden="true" /></span>
-        <span className="text-[15px] font-medium">Take or choose a photo</span>
-        <span className="text-[13px] text-muted-foreground">JPG, PNG or HEIC</span>
+      <PageHeader
+        onBack={() => go('dashboard')}
+        tone="yellow"
+        title="Scan a notice"
+        description="Photograph a parking ticket or penalty notice. We’ll pull out the deadline for you to check."
+      />
+      <label className="f-card f-press mt-8 flex aspect-[4/3] flex-col items-center justify-center gap-3 border-dashed bg-cream text-center focus-within:outline-3 focus-within:outline-offset-3 focus-within:outline-ink">
+        <span className="f-tile-ic is-lg bg-orange"><ImageUp aria-hidden="true" /></span>
+        <span className="mt-2 f-h2">Take or choose a photo</span>
+        <span className="text-[15px] font-semibold text-ink-soft">JPG, PNG or HEIC</span>
         <input
           type="file"
           accept="image/*"
@@ -452,17 +472,16 @@ function Scan({go, openNotice}) {
           }}
         />
       </label>
-      <div className="my-6 flex items-center gap-3 text-[13px] text-muted-foreground" aria-hidden="true">
-        <span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" />
+      <div className="my-7 flex items-center gap-3 f-label" aria-hidden="true">
+        <span className="h-[3px] flex-1 rounded-full bg-ink" />or<span className="h-[3px] flex-1 rounded-full bg-ink" />
       </div>
-      <Button
+      <button
         type="button"
-        variant="outline"
-        className="h-14 w-full rounded-[13px] text-[15px] font-medium"
+        className="f-btn f-btn-secondary f-btn-block"
         onClick={() => openNotice({...newNotice, detail: 'DEMO1234', due: dateIn(14), source: 'demo-notice'})}
       >
-        Try a sample parking ticket
-      </Button>
+        <Plus aria-hidden="true" />Try a sample parking ticket
+      </button>
     </>
   );
 }

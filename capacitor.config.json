@@ -2,11 +2,24 @@
   "appId": "com.censo.fleet",
   "appName": "Censo Fleet",
   "webDir": "dist",
-  "backgroundColor": "#09090b",
-  "ios": {"contentInset": "never", "backgroundColor": "#09090b"},
-  "android": {"backgroundColor": "#09090b"},
+  "backgroundColor": "#ffffff",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#ffffff"
+  },
+  "android": {
+    "backgroundColor": "#ffffff"
+  },
   "plugins": {
-    "SplashScreen": {"launchShowDuration": 600, "backgroundColor": "#09090b", "showSpinner": false},
-    "StatusBar": {"style": "DARK", "backgroundColor": "#09090b", "overlaysWebView": true}
+    "SplashScreen": {
+      "launchShowDuration": 600,
+      "backgroundColor": "#ffffff",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "LIGHT",
+      "backgroundColor": "#ffffff",
+      "overlaysWebView": true
+    }
   }
 }

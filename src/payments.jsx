@@ -1,6 +1,5 @@
 import {Suspense, lazy, useState} from 'react';
-import {Check, CreditCard, Trash2} from 'lucide-react';
-import {Button} from '@/components/ui/button';
+import {CreditCard, Lock, Trash2} from 'lucide-react';
 import {AddRow, List, PageHeader, Row, Section} from '@/components/parts';
 import {PrimaryButton} from '@/flow';
 import {FormRow, inlineInput} from '@/car';
@@ -31,7 +30,7 @@ function LocalCardForm({onSaved}) {
     onSaved(result.card);
   }
   const fieldError = Object.values(errors).find(Boolean);
-  const cls = key => cn(inlineInput, 'tabular-nums', errors[key] && 'text-destructive');
+  const cls = key => cn(inlineInput, 'tabular-nums', errors[key] && 'text-red');
   return (
     <form onSubmit={submit} noValidate autoComplete="on">
       <List>
@@ -48,8 +47,8 @@ function LocalCardForm({onSaved}) {
           <input id="postal-code" name="postal-code" value={values.postcode} onChange={set('postcode', value => value.toUpperCase().slice(0, 8))} autoComplete="postal-code" autoCapitalize="characters" placeholder="SW1A 1AA" aria-invalid={Boolean(errors.postcode)} className={cls('postcode')} />
         </FormRow>
       </List>
-      {fieldError && <p role="alert" className="mt-2 px-1 text-sm text-destructive">{fieldError}</p>}
-      <PrimaryButton type="submit" className="mt-4"><span className="font-semibold">Save card</span></PrimaryButton>
+      {fieldError && <p role="alert" className="f-error mt-3">{fieldError}</p>}
+      <PrimaryButton type="submit" className="mt-6">Save card</PrimaryButton>
     </form>
   );
 }
@@ -65,15 +64,15 @@ export function PaymentMethod({card, customer, onChange}) {
     return (
       <div>
         {LIVE
-          ? <Suspense fallback={<List><div className="h-14" /></List>}><StripeCardForm customer={customer} onSaved={saved} /></Suspense>
+          ? <Suspense fallback={<List><div className="h-16" /></List>}><StripeCardForm customer={customer} onSaved={saved} /></Suspense>
           : <LocalCardForm onSaved={saved} />}
-        <div className="mt-2 grid gap-1">
+        <div className="mt-5 grid grid-cols-2 gap-3">
           {card && (
-            <Button type="button" variant="ghost" className="h-12 rounded-[13px] text-[15px] text-destructive hover:text-destructive" onClick={() => saved(null)}>
-              <Trash2 className="size-4" aria-hidden="true" />Remove card
-            </Button>
+            <button type="button" className="f-btn f-btn-danger f-btn-sm" onClick={() => saved(null)}>
+              <Trash2 aria-hidden="true" />Remove card
+            </button>
           )}
-          <Button type="button" variant="ghost" className="h-12 rounded-[13px] text-[15px] text-muted-foreground" onClick={() => setEditing(false)}>Cancel</Button>
+          <button type="button" className={cn('f-btn f-btn-secondary f-btn-sm', !card && 'col-span-2')} onClick={() => setEditing(false)}>Cancel</button>
         </div>
       </div>
     );
@@ -82,9 +81,11 @@ export function PaymentMethod({card, customer, onChange}) {
     <List>
       <Row
         icon={CreditCard}
+        iconBg="bg-purple"
+        iconFg="text-white"
         title={cardLabel(card)}
         meta={`Expires ${card.exp}`}
-        trailing={<span className="text-[13px] text-muted-foreground">Change</span>}
+        trailing={<span className="f-pill bg-paper">Change</span>}
         onClick={() => setEditing(true)}
       />
     </List>
@@ -93,9 +94,9 @@ export function PaymentMethod({card, customer, onChange}) {
 
 function Line({label, value, strong}) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 px-4">
-      <span className={cn('text-[15px]', strong ? 'font-semibold' : 'text-muted-foreground')}>{label}</span>
-      <span className={cn('text-[15px] tabular-nums', strong ? 'font-semibold' : 'text-foreground')}>{value}</span>
+    <div className={cn('flex min-h-16 items-center justify-between gap-4 px-4', strong && 'bg-yellow')}>
+      <span className={cn('font-display', strong ? 'text-[18px] font-bold' : 'text-[16px] font-semibold')}>{label}</span>
+      <span className={cn('font-display tabular-nums', strong ? 'text-[22px] font-bold' : 'text-[16px] font-semibold')}>{value}</span>
     </div>
   );
 }
@@ -135,8 +136,8 @@ export function Checkout({account, item, onBack, onCard, onPaid, onClose}) {
   if (receipt) {
     return (
       <>
-        <PageHeader onBack={onClose} title={`Paid ${money(receipt.total)}`}>
-          <span className="mt-4 flex size-12 items-center justify-center rounded-2xl bg-emerald-400/15 text-emerald-400"><Check className="size-[22px]" aria-hidden="true" /></span>
+        <PageHeader onBack={onClose} tone="green" title={`Paid ${money(receipt.total)}`}>
+          <p className="f-stamp mt-4"><b>Paid</b>On time</p>
         </PageHeader>
         <div className="mt-8">
           <List>
@@ -145,29 +146,33 @@ export function Checkout({account, item, onBack, onCard, onPaid, onClose}) {
             <Line label="Total" value={money(receipt.total)} strong />
           </List>
         </div>
-        <div className="mt-4">
+        <div className="mt-5">
           <List>
             <Line label="Reference" value={receipt.ref} />
             <Line label="Card" value={`•••• ${receipt.last4}`} />
             <Line label="Date" value={paidOn(receipt)} />
           </List>
         </div>
-        <PrimaryButton type="button" className="mt-8" onClick={onClose}><span className="font-semibold">Done</span></PrimaryButton>
+        <PrimaryButton type="button" className="mt-9" onClick={onClose}>Done</PrimaryButton>
       </>
     );
   }
 
   return (
     <>
-      <PageHeader onBack={onBack} title={label}>
-        <span className="mt-4 flex size-12 items-center justify-center rounded-2xl bg-secondary"><Icon className="size-[22px]" aria-hidden="true" /></span>
+      <PageHeader
+        onBack={onBack}
+        tone="orange"
+        title={label}
+      >
+        
       </PageHeader>
 
       <form id="checkout" className="mt-8" onSubmit={submit} noValidate>
         <List>
           {hasAmount ? <Line label={label} value={money(amount)} /> : (
             <FormRow label="Amount" htmlFor="pay-amount">
-              <span className="text-foreground/70">£</span>
+              <span className="font-display font-bold">£</span>
               <input
                 id="pay-amount"
                 type="number"
@@ -191,9 +196,9 @@ export function Checkout({account, item, onBack, onCard, onPaid, onClose}) {
         <PaymentMethod card={card} customer={account.phone} onChange={onCard} />
       </Section>
 
-      {error && <p role="alert" className="mt-4 px-1 text-sm text-destructive">{error}</p>}
-      <PrimaryButton type="submit" form="checkout" className="mt-8" disabled={!card || status === 'paying'}>
-        <span className="font-semibold">{status === 'paying' ? 'Paying…' : `Pay ${money(total)}`}</span>
+      {error && <p role="alert" className="f-error mt-5">{error}</p>}
+      <PrimaryButton type="submit" form="checkout" className="mt-9" disabled={!card || status === 'paying'}>
+        <Lock aria-hidden="true" />{status === 'paying' ? 'Paying…' : `Pay ${money(total)}`}
       </PrimaryButton>
     </>
   );

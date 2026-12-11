@@ -1,7 +1,6 @@
 import {useEffect, useState} from 'react';
 import {CalendarCheck, CalendarRange, Check, MapPin, Store, Truck, X, Zap} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {AddRow, List, PageHeader, Plate, Row, Section} from '@/components/parts';
+import {AddRow, Disclosure, List, PageHeader, Plate, Row} from '@/components/parts';
 import {DateRow, FormRow, SelectRow, inlineInput} from '@/car';
 import {PrimaryButton} from '@/flow';
 import {bookable, categoryOf} from '@/lib/categories';
@@ -16,8 +15,8 @@ import {cn} from '@/lib/utils';
 const localDay = iso => new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}).format(new Date(iso));
 const modeIcons = {collect: Truck, dropoff: Store, mobile: MapPin};
 const ordinals = ['First choice', 'Second choice', 'Third choice'];
-const statusTone = status => status === 'confirmed' ? 'text-emerald-400'
-  : status === 'completed' || status === 'cancelled' ? 'text-muted-foreground' : 'text-amber-300';
+const statusPill = status => status === 'confirmed' ? 'pill-done'
+  : status === 'completed' ? 'pill-ink' : status === 'cancelled' ? 'pill-muted' : 'pill-info';
 
 // '2026-11-29' or '2026-11-29 09:00' read as dates; anything else the desk typed shows as is.
 const formatSlot = slot => {
@@ -45,14 +44,14 @@ function Choice({icon: Icon, label, checked, onToggle, role = 'checkbox'}) {
       role={role}
       aria-checked={checked}
       onClick={onToggle}
-      className="flex min-h-14 w-full cursor-pointer items-center gap-3.5 px-4 py-2.5 text-left transition-colors duration-200 hover:bg-white/[0.03] focus-visible:bg-white/[0.04] focus-visible:outline-none active:bg-white/[0.05]"
+      className={cn('f-row f-row-btn', checked && 'bg-[#fff6d6]')}
     >
-      <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary transition-colors duration-200', checked && 'bg-foreground text-background')}>
-        <Icon className="size-4" aria-hidden="true" />
+      <span className={cn('f-tile-ic is-sm transition-colors duration-200', checked ? 'bg-green' : 'bg-cream')}>
+        <Icon aria-hidden="true" />
       </span>
-      <span className="min-w-0 flex-1 truncate text-[15px]">{label}</span>
-      <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border border-white/20 transition-colors duration-200', checked && 'border-transparent bg-foreground text-background')}>
-        {checked && <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />}
+      <span className="f-row-title min-w-0 flex-1 truncate">{label}</span>
+      <span className={cn('f-check', role === 'radio' && 'is-radio', checked && 'is-on')}>
+        {checked && <Check aria-hidden="true" />}
       </span>
     </button>
   );
@@ -60,14 +59,14 @@ function Choice({icon: Icon, label, checked, onToggle, role = 'checkbox'}) {
 
 function Group({title, children}) {
   return (
-    <div className="mt-7">
-      <h2 className="mb-2.5 px-1 text-[13px] font-medium tracking-wide text-muted-foreground uppercase">{title}</h2>
+    <div className="mt-8">
+      <h2 className="f-eyebrow mb-4">{title}</h2>
       <List>{children}</List>
     </div>
   );
 }
 
-const FormError = ({children}) => children ? <p role="alert" className="mt-2 px-1 text-sm text-destructive">{children}</p> : null;
+const FormError = ({children}) => children ? <p role="alert" className="f-error mt-3">{children}</p> : null;
 
 export function BookingRequest({account, draft, onBack, onSubmit}) {
   const last = (account.bookings || []).at(-1);
@@ -119,9 +118,14 @@ export function BookingRequest({account, draft, onBack, onSubmit}) {
 
   return (
     <>
-      <PageHeader onBack={onBack} title="Book it in" />
+      <PageHeader
+        onBack={onBack}
+        tone="green"
+        title="Book it in"
+        description="Tell us what it needs and when suits you. We’ll find a garage and confirm the slot."
+      />
 
-      <form className="mt-4" onSubmit={submit} noValidate>
+      <form className="mt-2" onSubmit={submit} noValidate>
         <Group title="What">
           {bookable.map(category => (
             <Choice key={category.id} icon={category.icon} label={category.label} checked={types.includes(category.id)} onToggle={() => toggle(category.id)} />
@@ -162,7 +166,7 @@ export function BookingRequest({account, draft, onBack, onSubmit}) {
         </Group>
         <FormError>{errors.postcode || errors.address}</FormError>
 
-        <div className="mt-4">
+        <div className="mt-5">
           <List>
             <FormRow label="Notes" htmlFor="notes">
               <input id="notes" name="notes" maxLength={240} autoComplete="off" placeholder="Optional" className={inlineInput} />
@@ -170,8 +174,8 @@ export function BookingRequest({account, draft, onBack, onSubmit}) {
           </List>
         </div>
 
-        <div className="mt-8">
-          <PrimaryButton type="submit" className="w-full"><span className="font-semibold">Request booking</span></PrimaryButton>
+        <div className="mt-9">
+          <PrimaryButton type="submit">Request booking<CalendarCheck aria-hidden="true" /></PrimaryButton>
         </div>
       </form>
     </>
@@ -182,32 +186,32 @@ function Timeline({status}) {
   const reached = statuses.findIndex(step => step.id === status);
   const cancelled = status === 'cancelled';
   return (
-    <ol className="rounded-2xl border border-border bg-card px-4 py-1">
+    <ol className="f-card-sm px-4 py-2">
       {statuses.map((step, i) => {
         const done = cancelled ? i === 0 : i <= reached;
         const current = !cancelled && i === reached;
         return (
-          <li key={step.id} className="relative flex min-h-14 items-center gap-3.5">
-            {i < statuses.length - 1 && <span className={cn('absolute top-[38px] left-[11px] h-[calc(100%-32px)] w-px', done && i < reached ? 'bg-foreground/60' : 'bg-border')} aria-hidden="true" />}
-            <span className={cn('relative flex size-6 shrink-0 items-center justify-center rounded-full border', done ? 'border-transparent bg-foreground text-background' : 'border-white/20')}>
-              {done && <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />}
+          <li key={step.id} className="relative flex min-h-16 items-center gap-4">
+            {i < statuses.length - 1 && <span className={cn('absolute top-[46px] left-[15px] h-[calc(100%-30px)] w-[3px] rounded-full', done && i < reached ? 'bg-ink' : 'bg-ink/20')} aria-hidden="true" />}
+            <span className={cn('relative grid size-[33px] shrink-0 place-items-center rounded-full border-[3px] border-ink', done ? 'bg-green' : 'bg-paper', current && 'shadow-hard-3')}>
+              {done && <Check className="size-4 [stroke-width:3.5]" aria-hidden="true" />}
             </span>
-            <span className={cn('text-[15px]', done ? 'font-medium' : 'text-muted-foreground')}>{step.label}</span>
-            {current && <span className="sr-only">(current)</span>}
+            <span className={cn('font-display text-[17px]', done ? 'font-bold' : 'font-semibold text-ink-soft')}>{step.label}</span>
+            {current && <span className="f-pill pill-soon ml-auto">Now</span>}
           </li>
         );
       })}
       {cancelled && (
-        <li className="flex min-h-14 items-center gap-3.5 border-t border-border">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-destructive/15 text-destructive"><X className="size-3.5" strokeWidth={3} aria-hidden="true" /></span>
-          <span className="text-[15px] font-medium">Cancelled</span>
+        <li className="flex min-h-16 items-center gap-4 border-t-[2.5px] border-ink">
+          <span className="grid size-[33px] shrink-0 place-items-center rounded-full border-[3px] border-ink bg-red text-white"><X className="size-4 [stroke-width:3.5]" aria-hidden="true" /></span>
+          <span className="font-display text-[17px] font-bold">Cancelled</span>
         </li>
       )}
     </ol>
   );
 }
 
-const Info = ({label, children}) => children ? <FormRow label={label}><span className="truncate text-foreground/80">{children}</span></FormRow> : null;
+const Info = ({label, children}) => children ? <FormRow label={label}><span className="truncate">{children}</span></FormRow> : null;
 
 export function BookingDetail({account, booking, onBack, backLabel, onCancel}) {
   const car = account.cars[booking.car];
@@ -215,8 +219,13 @@ export function BookingDetail({account, booking, onBack, backLabel, onCancel}) {
   const confirmed = booking.slot || booking.garage || booking.price;
   return (
     <>
-      <PageHeader onBack={onBack} backLabel={backLabel} title={bookingTitle(booking)}>
-        {car && <Plate reg={car.reg} className="mt-4" />}
+      <PageHeader
+        onBack={onBack}
+        backLabel={backLabel}
+        tone="green"
+        title={bookingTitle(booking)}
+      >
+        {car && <Plate reg={car.reg} className="mt-3" />}
       </PageHeader>
 
       <div className="mt-8"><Timeline status={booking.status} /></div>
@@ -243,15 +252,14 @@ export function BookingDetail({account, booking, onBack, backLabel, onCancel}) {
       </div>
 
       {isOpen(booking) && (
-        <div className="mt-8 grid">
-          <Button
+        <div className="mt-9 grid">
+          <button
             type="button"
-            variant="ghost"
-            className="h-12 rounded-[13px] text-[15px] text-destructive hover:text-destructive"
+            className="f-btn f-btn-danger f-btn-block"
             onClick={() => { if (window.confirm('Cancel this booking request?')) onCancel(booking.id); }}
           >
-            <X className="size-4" aria-hidden="true" />Cancel request
-          </Button>
+            <X aria-hidden="true" />Cancel request
+          </button>
         </div>
       )}
     </>
@@ -265,9 +273,10 @@ export function BookingRow({booking, account, showCar, onOpen}) {
   return (
     <Row
       icon={categoryOf(booking.types[0]).icon}
+      iconBg="bg-green"
       title={bookingTitle(booking)}
       meta={meta}
-      trailing={<span className={cn('shrink-0 text-[13px]', statusTone(booking.status))}>{statusLabel(booking.status)}</span>}
+      trailing={<span className={cn('f-pill shrink-0', statusPill(booking.status))}>{statusLabel(booking.status)}</span>}
       onClick={() => onOpen(booking.id)}
     />
   );
@@ -280,11 +289,17 @@ export function BookingsSection({account, carIndex, onOpen, onBook}) {
     .slice().reverse().filter((booking, i) => isOpen(booking) || i < 5);
   if (home && !list.length) return null;
   return (
-    <Section title="Bookings">
+    <Disclosure
+      icon={CalendarCheck}
+      iconBg="bg-green"
+      title="Bookings"
+      summary={list.filter(isOpen).length ? `${list.filter(isOpen).length} open · ${statusLabel(list.find(isOpen).status)}` : list.length ? `${list.length} past` : 'Book a service, MOT or repair'}
+      defaultOpen={list.some(isOpen)}
+    >
       <List>
         {list.map(booking => <BookingRow key={booking.id} booking={booking} account={account} showCar={home && account.cars.length > 1} onOpen={onOpen} />)}
         {!home && <AddRow icon={CalendarCheck} onClick={onBook}>Book a service</AddRow>}
       </List>
-    </Section>
+    </Disclosure>
   );
 }

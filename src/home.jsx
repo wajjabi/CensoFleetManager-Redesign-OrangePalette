@@ -1,12 +1,16 @@
 import {useState} from 'react';
-import {Banknote, CalendarCheck, ChevronRight, CircleDot, ClipboardCheck, Landmark, Plus, ShieldCheck, Wrench} from 'lucide-react';
-import {Plate} from '@/components/parts';
+import {AnimatePresence, motion} from 'motion/react';
+import {
+  ArrowRight, Banknote, BellPlus, CalendarCheck, CalendarClock, Car, Check, ChevronDown, ChevronRight, FolderOpen, PoundSterling, CircleDot, CircleParking, ClipboardCheck, FileImage,
+  FileText, FileUp, Gauge, Landmark, LifeBuoy, Plus, ScanLine, ShieldCheck, Wrench,
+} from 'lucide-react';
+import {Band, Disclosure, IconTile, Plate, Row} from '@/components/parts';
 import {activeItems, monthlyTotal, toneFor} from '@/car';
-import {Wordmark} from '@/flow';
 import {categoryOf, itemTitle} from '@/lib/categories';
 import {bookingTitle, openBookings, statusLabel} from '@/lib/bookings';
-import {daysUntil, displayDate, formatMoney} from '@/lib/store';
-import {setupProgress} from '@/setup';
+import {daysUntil, displayDate, formatMoney, formatReg} from '@/lib/store';
+import {groupTone, pillFor} from '@/lib/theme';
+import {setupSteps} from '@/setup';
 import {cn} from '@/lib/utils';
 
 const greeting = () => {
@@ -14,170 +18,380 @@ const greeting = () => {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 };
 
-// Short countdown for the tiles: "12 days", "Today", "3 days late".
+// Short countdown: "12 days", "Today", "3d overdue".
 const countdown = due => {
   const days = daysUntil(due);
-  if (days === null) return '';
+  if (days === null) return 'No date';
   if (days < 0) return `${-days}d overdue`;
   if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
   if (days < 60) return `${days} days`;
   return displayDate(due).replace(/^\d+ /, '');
 };
 
-const toneText = tone => tone === 'urgent' ? 'text-destructive' : tone === 'soon' ? 'text-amber-300' : 'text-foreground';
+// Setup questions as carousel cards, most important first (the legal ones lead).
+// `tracks` lists the reminders that already answer a question, so a date added any other way counts too.
+const setupCards = [
+  {key: 'mot', label: 'MOT', icon: ClipboardCheck, group: 'legal', cta: 'Add date', tracks: ['MOT']},
+  {key: 'tax', label: 'Road tax', icon: Landmark, group: 'legal', cta: 'Add date', tracks: ['Road tax']},
+  {key: 'insurance', label: 'Insurance', icon: ShieldCheck, group: 'legal', cta: 'Add details', tracks: ['Insurance renewal']},
+  {key: 'service', label: 'Service', icon: Wrench, group: 'upkeep', cta: 'Add date', tracks: ['Service']},
+  {key: 'tyres', label: 'Tyres', icon: CircleDot, group: 'upkeep', cta: 'Check tyres', tracks: ['Tyre change']},
+  {key: 'finance', label: 'Finance', icon: Banknote, group: 'payments', cta: 'Answer', tracks: ['Finance payment', 'Lease payment']},
+  {key: 'mileage', label: 'Mileage', icon: Gauge, group: 'other', cta: 'Add mileage', tracks: []},
+  {key: 'breakdown', label: 'Breakdown', icon: LifeBuoy, group: 'legal', cta: 'Answer', tracks: ['Breakdown cover']},
+  {key: 'permit', label: 'Parking permit', icon: CircleParking, group: 'legal', cta: 'Answer', tracks: ['Parking permit']},
+  {key: 'documents', label: 'Documents', icon: FileText, group: 'other', cta: 'Add documents', tracks: []},
+];
+const questionOf = Object.fromEntries(setupSteps.map(step => [step.key, step.question]));
 
-// Cells are sized by importance: hero (full width), medium (half), small (third).
-function Cell({size, icon: Icon, label, title, value, meta, action, tone, muted, onClick}) {
-  const hero = size === 'hero';
-  const medium = size === 'medium';
+const legal = [
+  {id: 'MOT', label: 'MOT', icon: ClipboardCheck},
+  {id: 'Road tax', label: 'Tax', icon: Landmark},
+  {id: 'Insurance renewal', label: 'Insurance', icon: ShieldCheck},
+];
+const LIST_MAX = 3;
+
+function SectionLabel({children, aside}) {
+  return (
+    <div className="mb-2.5 flex items-baseline justify-between gap-3">
+      <h2 className="f-label">{children}</h2>
+      {aside}
+    </div>
+  );
+}
+
+// Swipe through what's still unknown about the car. Disappears once everything is answered.
+function SetupCarousel({car, items, onOpen}) {
+  const isDone = card => car.setup?.[card.key] === 'answered' || card.tracks.some(id => items.some(item => item.category === id));
+  const open = setupCards.filter(card => !isDone(card));
+  if (!open.length) return null;
+  // Skipped questions go to the back of the queue.
+  open.sort((a, b) => (car.setup?.[a.key] === 'skipped') - (car.setup?.[b.key] === 'skipped'));
+  const done = setupCards.length - open.length;
+  return (
+    <section className="mt-5" aria-label="Set up your car">
+      <div className="mb-2.5 flex items-center gap-3">
+        <h2 className="f-label shrink-0">Set up your car</h2>
+        <span className="f-meter h-2.5 min-w-0 flex-1"><i style={{width: `${Math.max(4, (done / setupCards.length) * 100)}%`}} /></span>
+        <span className="shrink-0 font-display text-[14px] font-bold tabular-nums">{done}/{setupCards.length}</span>
+      </div>
+      <div className="-mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-5 px-5 pt-0.5 pb-2.5 [scrollbar-width:none]">
+        {open.map(card => {
+          const colour = groupTone[card.group];
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => onOpen(card.key)}
+              className="f-card-sm f-press flex w-[78%] shrink-0 snap-start items-center gap-3 bg-paper p-3 text-left"
+            >
+              <IconTile icon={card.icon} bg={colour.bg} fg={colour.fg} size="sm" />
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-2 font-display text-[15px] leading-tight font-bold">{questionOf[card.key]}</span>
+                <span className="mt-1 flex items-center gap-1 text-[12px] font-extrabold tracking-[0.06em] uppercase">{card.cta}<ArrowRight className="size-3.5" aria-hidden="true" /></span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+// The single most urgent thing, big enough to act on without opening it.
+function NextUp({entry}) {
+  const urgent = entry.tone === 'urgent';
+  const soon = entry.tone === 'soon';
+  const colour = groupTone[entry.group] || groupTone.other;
   return (
     <button
       type="button"
-      onClick={onClick}
-      className={cn(
-        'relative flex min-w-0 cursor-pointer flex-col items-start overflow-hidden rounded-2xl border bg-card text-left transition-colors duration-200 hover:bg-white/[0.03] focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none active:bg-white/[0.05]',
-        hero ? 'col-span-6 gap-3 p-4' : medium ? 'col-span-3 gap-2.5 p-3.5' : 'col-span-2 gap-1.5 px-3 py-2.5',
-        tone === 'urgent' ? 'border-destructive/40' : tone === 'soon' && hero ? 'border-amber-400/30' : 'border-border',
-        hero && tone === 'urgent' && 'bg-gradient-to-br from-destructive/[0.12] to-card',
-        hero && tone === 'soon' && 'bg-gradient-to-br from-amber-400/[0.08] to-card',
-      )}
+      onClick={entry.onClick}
+      className={cn('f-card f-press flex w-full items-center gap-3.5 p-3.5 text-left', urgent ? 'bg-red text-white' : soon ? 'bg-yellow' : 'bg-paper')}
     >
-      <span className="flex w-full min-w-0 items-center gap-2">
-        <span className={cn(
-          'flex shrink-0 items-center justify-center rounded-full bg-secondary',
-          hero ? 'size-10' : medium ? 'size-9' : 'size-7',
-          tone === 'urgent' && 'bg-destructive/15 text-destructive',
-          tone === 'soon' && 'bg-amber-400/15 text-amber-300',
-        )}>
-          <Icon className={hero ? 'size-5' : medium ? 'size-4' : 'size-3.5'} aria-hidden="true" />
-        </span>
-        {hero && <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{title}</span>}
-        {!hero && !medium && <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">{label}</span>}
-        {hero && action && <span className="shrink-0 rounded-full bg-foreground px-3 py-1.5 text-[13px] font-semibold text-background">{action}</span>}
+      <IconTile icon={entry.icon} bg={urgent || soon ? 'bg-paper' : colour.bg} fg={urgent || soon ? 'text-ink' : colour.fg} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-display text-[17px] leading-tight font-bold">{entry.title}</span>
+        <span className="mt-1 block truncate text-[14px] font-semibold">{entry.meta}</span>
       </span>
-      <span className="w-full min-w-0">
-        {medium && <span className="block truncate text-[13px] text-muted-foreground">{label}</span>}
-        <span className={cn(
-          'block truncate font-semibold tracking-[-0.02em] tabular-nums',
-          hero ? 'text-[2.25rem] leading-none' : medium ? 'mt-0.5 text-[1.25rem] leading-tight' : 'text-[14px] font-medium',
-          muted ? 'text-muted-foreground/70' : tone === 'done' ? 'text-emerald-400' : toneText(tone),
-        )}>{value}</span>
-        {(hero || medium) && meta && <span className={cn('mt-1.5 block truncate text-muted-foreground', hero ? 'text-[13px]' : 'text-[12px]')}>{meta}</span>}
+      <span className="flex shrink-0 flex-col items-end gap-1.5">
+        <span className="font-display text-[1.625rem] leading-none font-bold tracking-[-0.02em] tabular-nums">{entry.value}</span>
+        {entry.action && <span className="f-pill bg-paper text-ink">{entry.action}<ArrowRight aria-hidden="true" /></span>}
       </span>
     </button>
   );
 }
 
-const iconFor = {MOT: ClipboardCheck, 'Road tax': Landmark, 'Insurance renewal': ShieldCheck, Service: Wrench, 'Tyre change': CircleDot};
-const shortLabel = {MOT: 'MOT', 'Road tax': 'Road tax', 'Insurance renewal': 'Insurance', Service: 'Service', 'Tyre change': 'Tyres', 'Finance payment': 'Finance', 'Insurance payment': 'Premium', 'Lease payment': 'Lease', 'Congestion charge': 'Congestion', 'Clean air zone': 'ULEZ / CAZ', 'Parking notice': 'Parking', 'Speeding notice': 'Speeding', 'Bus lane notice': 'PCN'};
-const MAX_CELLS = 12;
+// "Am I OK to drive?" in one glance: MOT, tax and insurance.
+function RoadLegal({items, onOpen, onAdd}) {
+  return (
+    <div className="grid grid-cols-3 gap-2.5">
+        {legal.map(({id, label, icon: Icon}) => {
+          const item = items.find(entry => entry.category === id);
+          const days = item ? daysUntil(item.due) : null;
+          const state = !item || days === null ? 'unknown' : days < 0 ? 'expired' : days <= 30 ? 'soon' : 'valid';
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => item ? onOpen(item) : onAdd(id)}
+              className={cn(
+                'f-card-sm f-press flex min-w-0 flex-col gap-1.5 px-2.5 py-2.5 text-left',
+                state === 'valid' && 'bg-green', state === 'soon' && 'bg-yellow', state === 'expired' && 'bg-red text-white',
+                state === 'unknown' && 'border-dashed bg-paper shadow-none',
+              )}
+            >
+              <span className="font-display text-[15px] leading-none font-bold">{label}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full border-2 border-ink bg-paper text-ink">
+                  {state === 'valid' ? <Check className="size-3 [stroke-width:4]" aria-hidden="true" /> : state === 'unknown' ? <Plus className="size-3 [stroke-width:4]" aria-hidden="true" /> : <Icon className="size-3" aria-hidden="true" />}
+                </span>
+                <span className="truncate text-[12px] font-bold">
+                  {state === 'unknown' ? 'Add' : state === 'expired' ? 'Expired' : state === 'soon' ? `${days} days` : displayDate(item.due).replace(/ \d{4}$/, '')}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+    </div>
+  );
+}
 
-export function Dashboard({account, openItem, openCar, openSetup, newItem, openBooking, go}) {
+// The app's main jobs, one tap from home.
+function QuickActions({actions}) {
+  return (
+    <section className="mt-5" aria-label="Quick actions">
+      <SectionLabel>Quick actions</SectionLabel>
+      <div className="grid grid-cols-4 gap-2.5">
+        {actions.map(({label, icon, bg, fg, onClick}) => (
+          <button key={label} type="button" onClick={onClick} className="f-card-sm f-press flex min-w-0 flex-col items-center gap-1.5 bg-paper px-1 pt-2.5 pb-2 text-center">
+            <IconTile icon={icon} bg={bg} fg={fg} size="sm" />
+            <span className="font-display text-[12px] leading-tight font-bold">{label}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function Dashboard({account, openItem, openCar, openSetup, newItem, openDocs, openBooking, bookService, go}) {
   const [selected, setSelected] = useState(0);
   const carIndex = Math.min(selected, account.cars.length - 1);
   const car = account.cars[carIndex];
   const items = activeItems(account).filter(item => item.car === carIndex);
-  const find = category => items.find(item => item.category === category);
   const monthly = monthlyTotal(items);
+  const dueSoon = items.filter(item => { const days = daysUntil(item.due); return days !== null && days <= 30; })
+    .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const paid = account.reminders.filter(item => item.car === carIndex && item.payment).reduce((sum, item) => sum + (Number(item.payment.total) || 0), 0);
+  const carDocs = (account.documents || []).filter(doc => doc.car === carIndex);
+  const allDocs = carDocs.length;
+  const docs = carDocs.slice(-2).reverse();
   const booking = openBookings(account).find(entry => entry.car === carIndex);
-  const progress = setupProgress(car);
-
-  // Everything worth a cell, with an urgency score (lower = more important).
-  const cells = [];
-  for (const item of items) {
+  
+  // Everything with a date, most urgent first. Tickets jump the queue because late payment costs more.
+  const entries = items.map(item => {
     const category = categoryOf(item.category);
-    const days = daysUntil(item.due);
-    if (category.group === 'fines' || category.group === 'payments' || iconFor[item.category]) {
-      cells.push({
-        key: `item-${item.index}`,
-        score: (days ?? 365) - (category.group === 'fines' ? 21 : 0),
-        icon: category.icon,
-        label: shortLabel[item.category] || itemTitle(item),
-        longLabel: itemTitle(item),
-        title: itemTitle(item),
-        value: countdown(item.due) || 'No date',
-        meta: [displayDate(item.due), formatMoney(item.amount)].filter(Boolean).join(' · '),
-        action: category.group === 'fines' ? 'Pay' : category.bookable ? 'Book' : undefined,
-        tone: toneFor(item.due),
-        onClick: () => openItem(item),
-      });
-    }
-  }
-  for (const category of Object.keys(iconFor)) {
-    if (!find(category)) {
-      cells.push({key: `add-${category}`, score: 10000, icon: iconFor[category], label: shortLabel[category], title: shortLabel[category], value: 'Add date', muted: true, onClick: () => newItem({car: carIndex, category})});
-    }
-  }
+    return {
+      key: `item-${item.index}`,
+      score: (daysUntil(item.due) ?? 365) - (category.group === 'fines' ? 21 : 0),
+      icon: category.icon,
+      group: category.group,
+      title: itemTitle(item),
+      value: countdown(item.due),
+      meta: [displayDate(item.due), formatMoney(item.amount)].filter(Boolean).join(' · '),
+      action: category.group === 'fines' ? 'Pay' : category.bookable ? 'Book' : undefined,
+      tone: toneFor(item.due),
+      onClick: () => openItem(item),
+    };
+  });
   if (booking) {
     const date = /^\d{4}-\d{2}-\d{2}/.exec(booking.slot || booking.dates?.[0] || '')?.[0];
-    cells.push({
+    entries.push({
       key: `booking-${booking.id}`,
       score: date ? daysUntil(date) + 3 : 30,
       icon: CalendarCheck,
-      label: 'Booking',
-      longLabel: bookingTitle(booking),
+      group: 'upkeep',
       title: bookingTitle(booking),
       value: statusLabel(booking.status),
-      tone: booking.status === 'confirmed' ? 'done' : undefined,
-      meta: date ? `${statusLabel(booking.status)} · ${displayDate(date)}` : statusLabel(booking.status),
+      meta: date ? displayDate(date) : 'Booking',
+      tone: booking.status === 'confirmed' ? 'done' : 'info',
       onClick: () => openBooking(booking.id),
     });
   }
-  cells.sort((a, b) => a.score - b.score);
-  cells.splice(cells.findIndex(cell => cell.muted) < 0 ? cells.length : cells.findIndex(cell => cell.muted), 0,
-    {key: 'monthly', score: 9999, icon: Banknote, label: 'Monthly', title: 'Monthly payments', value: formatMoney(monthly) || '£0', onClick: () => openCar(carIndex)});
-  const overflow = cells.length > MAX_CELLS ? cells.length - (MAX_CELLS - 1) : 0;
-  const shown = overflow ? cells.slice(0, MAX_CELLS - 1) : cells;
-  const sizeAt = index => index === 0 && !shown[0].muted ? 'hero' : index <= 2 && !shown[index].muted ? 'medium' : 'small';
+  entries.sort((a, b) => a.score - b.score);
+  const [next, ...rest] = entries;
+  const listed = rest.slice(0, LIST_MAX);
+
+  const actions = [
+    {label: 'Scan a ticket', icon: ScanLine, bg: 'bg-purple', fg: 'text-white', onClick: () => go('scan')},
+    {label: 'Book a service', icon: CalendarCheck, bg: 'bg-green', fg: 'text-ink', onClick: () => bookService(carIndex)},
+    {label: 'Add a document', icon: FileUp, bg: 'bg-blue', fg: 'text-ink', onClick: () => openDocs(carIndex)},
+    {label: 'Add a reminder', icon: BellPlus, bg: 'bg-yellow', fg: 'text-ink', onClick: () => newItem({car: carIndex, category: 'Other'})},
+  ];
+
+  const legalStates = legal.map(({id}) => {
+    const item = items.find(entry => entry.category === id);
+    const days = item ? daysUntil(item.due) : null;
+    return !item || days === null ? 'unknown' : days < 0 ? 'expired' : days <= 30 ? 'soon' : 'valid';
+  });
+  const legalProblem = legalStates.filter(state => state === 'expired' || state === 'soon').length;
+  const legalUnknown = legalStates.filter(state => state === 'unknown').length;
+  const legalSummary = legalStates.includes('expired') ? 'Something has expired' : legalProblem ? `${legalProblem} due soon`
+    : legalUnknown === 3 ? 'Add MOT, tax and insurance dates' : legalUnknown ? `All valid · ${legalUnknown} to add` : 'MOT, tax and insurance all valid';
 
   return (
     <>
-      <div className="flex h-12 items-center"><Wordmark /></div>
+      <Band tone="orange" className="pb-4">
+        <h1 className="f-h1 mt-1 text-[1.5rem] leading-[1.2]">
+          {greeting()},{account.name && <> <span className="f-hl px-1.5 py-0 shadow-hard-3">{account.name}.</span></>}
+        </h1>
+        <p className="mt-2 text-[15px] leading-snug font-semibold">Everything your car needs, and when. We’ll remind you before anything is due.</p>
+        <CarSwitcher
+          cars={account.cars}
+          carIndex={carIndex}
+          onPick={setSelected}
+          onDetails={() => openCar(carIndex)}
+          onAdd={() => go('vehicle')}
+        />
+      </Band>
 
-      <div className="mt-3 flex items-end justify-between gap-3">
-        <h1 className="text-[1.625rem] leading-tight font-semibold tracking-[-0.03em]">{greeting()}{account.name ? `, ${account.name}` : ''}.</h1>
-      </div>
+      <SetupCarousel car={car} items={items} onOpen={key => openSetup(carIndex, [key])} />
 
-      <div className="-mx-5 mt-4 flex items-center gap-2 overflow-x-auto px-5 pb-0.5 [scrollbar-width:none]">
-        {account.cars.map((entry, index) => (
-          <button
-            key={entry.reg}
-            type="button"
-            aria-label={index === carIndex ? `Open ${entry.reg}` : `Show ${entry.reg}`}
-            aria-pressed={index === carIndex}
-            onClick={() => index === carIndex ? openCar(index) : setSelected(index)}
-            className={cn('shrink-0 cursor-pointer rounded-md transition-opacity duration-200 focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none', index !== carIndex && 'opacity-45 hover:opacity-80')}
-          >
-            <Plate reg={entry.reg} />
-          </button>
-        ))}
-        <button type="button" onClick={() => go('vehicle')} aria-label="Add a vehicle" className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-dashed border-white/20 text-muted-foreground hover:text-foreground">
-          <Plus className="size-4" aria-hidden="true" />
-        </button>
-        <button type="button" onClick={() => openCar(carIndex)} className="ml-auto flex h-8 shrink-0 cursor-pointer items-center gap-0.5 text-[13px] text-muted-foreground hover:text-foreground">
-          Details<ChevronRight className="size-4" aria-hidden="true" />
-        </button>
-      </div>
+      <QuickActions actions={actions} />
 
-      {!progress.complete && (
-        <button type="button" onClick={() => openSetup(carIndex)} className="mt-3 flex h-11 w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-3.5 text-left text-[13px] transition-colors hover:bg-white/[0.03]">
-          <span className="font-medium">Finish setting up</span>
-          <span className="h-1 flex-1 overflow-hidden rounded-full bg-secondary"><span className="block h-full rounded-full bg-foreground" style={{width: `${(progress.done / progress.total) * 100}%`}} /></span>
-          <span className="text-muted-foreground tabular-nums">{progress.done}/{progress.total}</span>
-        </button>
+      {next && (
+        <section className="mt-5" aria-label="Next up">
+          <SectionLabel>Next up</SectionLabel>
+          <NextUp entry={next} />
+        </section>
       )}
 
-      <div className="mt-3 grid grid-cols-6 gap-2">
-        {shown.map((cell, index) => {
-          const size = sizeAt(index);
-          return <Cell key={cell.key} size={size} {...cell} label={size === 'medium' && cell.longLabel ? cell.longLabel : cell.label} />;
-        })}
-        {overflow > 0 && (
-          <button type="button" onClick={() => openCar(carIndex)} className="col-span-2 flex cursor-pointer flex-col items-start justify-end gap-1 rounded-2xl border border-dashed border-white/15 p-3 text-left text-muted-foreground hover:text-foreground">
-            <span className="text-[14px] font-medium">+{overflow} more</span>
-          </button>
+      <div className="mt-5">
+        {listed.length > 0 && (
+          <Disclosure
+            icon={CalendarClock}
+            iconBg="bg-yellow"
+            title="Coming up"
+            summary={`${listed.length} more${rest.length > listed.length ? ` of ${rest.length}` : ''} · next ${rest[0].value.toLowerCase()}`}
+            className="mt-0"
+          >
+            <div className="f-list is-compact">
+              {listed.map(entry => {
+                const colour = groupTone[entry.group] || groupTone.other;
+                return (
+                  <Row
+                    key={entry.key}
+                    icon={entry.icon}
+                    iconBg={colour.bg}
+                    iconFg={colour.fg}
+                    iconSize="sm"
+                    title={entry.title}
+                    meta={entry.meta}
+                    trailing={<span className={cn('f-pill shrink-0', pillFor(entry.tone))}>{entry.value}</span>}
+                    onClick={entry.onClick}
+                  />
+                );
+              })}
+            </div>
+            {entries.length > LIST_MAX + 1 && (
+              <button type="button" onClick={() => openCar(carIndex)} className="f-link mt-3 text-[14px]">See all {entries.length}<ChevronRight className="size-4" aria-hidden="true" /></button>
+            )}
+          </Disclosure>
         )}
+
+        {(monthly > 0 || dueSoon > 0 || paid > 0) && (
+          <Disclosure
+            icon={PoundSterling}
+            iconBg="bg-purple"
+            iconFg="text-white"
+            title="Money"
+            summary={[monthly > 0 && `${formatMoney(monthly)} a month`, dueSoon > 0 && `${formatMoney(dueSoon)} due soon`].filter(Boolean).join(' · ') || `${formatMoney(paid)} paid`}
+            className={listed.length ? undefined : 'mt-0'}
+          >
+            <div className="grid grid-cols-3 gap-2.5">
+              {[
+                {label: 'Each month', value: monthly, bg: 'bg-purple text-white'},
+                {label: 'Due in 30 days', value: dueSoon, bg: 'bg-yellow'},
+                {label: 'Paid with Fleet', value: paid, bg: 'bg-green'},
+              ].filter(stat => stat.value > 0).map(stat => (
+                <div key={stat.label} className={cn('f-card-sm min-w-0 p-2.5', stat.bg)}>
+                  <span className="block truncate font-display text-[1.25rem] leading-none font-bold tabular-nums">{formatMoney(stat.value)}</span>
+                  <span className="mt-1.5 block font-display text-[12px] leading-tight font-bold">{stat.label}</span>
+                </div>
+              ))}
+            </div>
+          </Disclosure>
+        )}
+
+        <Disclosure
+          icon={FolderOpen}
+          iconBg="bg-blue"
+          title="Documents"
+          summary={docs.length ? `${allDocs} stored · latest ${docs[0].type}` : 'Keep your V5C and insurance to hand'}
+          className={listed.length || monthly > 0 || dueSoon > 0 || paid > 0 ? undefined : 'mt-0'}
+        >
+          <div className="f-list is-compact">
+            {docs.map(doc => (
+              <Row key={doc.id} icon={doc.mime?.startsWith('image/') ? FileImage : FileText} iconBg="bg-blue" iconSize="sm" title={doc.type} meta={displayDate(doc.added)} onClick={() => openDocs(carIndex, doc.id)} />
+            ))}
+            <Row icon={FileUp} iconBg="bg-cream" iconSize="sm" title={docs.length ? 'All documents' : 'Add a document'} meta={docs.length ? undefined : 'Handy if you’re ever stopped'} onClick={() => openDocs(carIndex)} />
+          </div>
+        </Disclosure>
+
+        <Disclosure
+          icon={ShieldCheck}
+          iconBg={legalStates.includes('expired') ? 'bg-red-bright' : legalProblem ? 'bg-yellow' : legalUnknown ? 'bg-cream' : 'bg-green'}
+          iconFg={legalStates.includes('expired') ? 'text-white' : undefined}
+          title="Road legal"
+          summary={legalSummary}
+          defaultOpen={legalStates.includes('expired')}
+        >
+          <RoadLegal items={items} onOpen={openItem} onAdd={category => newItem({car: carIndex, category})} />
+        </Disclosure>
       </div>
     </>
+  );
+}
+
+// One plate on show. Tap it to switch car, open its details or add another.
+function CarSwitcher({cars, carIndex, onPick, onDetails, onAdd}) {
+  const [open, setOpen] = useState(false);
+  const pick = action => { setOpen(false); action(); };
+  return (
+    <div className="mt-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`${cars[carIndex].reg}: car options`}
+        onClick={() => setOpen(value => !value)}
+        className="group flex cursor-pointer items-center gap-1.5 active:translate-x-[3px] active:translate-y-[3px]"
+      >
+        <Plate reg={cars[carIndex].reg} />
+        <span className="grid size-9 place-items-center rounded-md border-[2.5px] border-ink bg-paper shadow-hard-3">
+          <ChevronDown className={cn('size-5 transition-transform duration-300', open && 'rotate-180')} aria-hidden="true" />
+        </span>
+        {cars.length > 1 && <span className="ml-1 text-[13px] font-bold">{cars.length} cars</span>}
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{height: 0, opacity: 0}}
+            animate={{height: 'auto', opacity: 1}}
+            exit={{height: 0, opacity: 0}}
+            transition={{duration: 0.25, ease: [0.2, 0.8, 0.2, 1]}}
+            className="-mr-2 overflow-hidden pr-2"
+          >
+            <div className="f-list is-compact mt-3 mb-1.5">
+              {cars.map((entry, index) => index !== carIndex && (
+                <Row key={entry.reg} icon={Car} iconBg="bg-yellow" iconSize="sm" title={`Switch to ${formatReg(entry.reg)}`} onClick={() => pick(() => onPick(index))} />
+              ))}
+              <Row icon={Car} iconBg="bg-orange" iconSize="sm" title="Car details" meta="Every date, charge and document" onClick={() => pick(onDetails)} />
+              <Row icon={Plus} iconBg="bg-cream" iconSize="sm" title="Add a vehicle" onClick={() => pick(onAdd)} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
