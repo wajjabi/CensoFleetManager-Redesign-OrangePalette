@@ -50,6 +50,7 @@ Errors look like `{ok:false, error, message?, issues?}`. Validation failures are
 | GET | `/bookings` | user | → `{ok, bookings[]}` |
 | PUT | `/notify/preferences` | user | `{push, sms, email, call, lead, emailAddress?}` → `{ok, preferences}` |
 | GET | `/notify/preferences` | user | → `{ok, preferences}` |
+| GET | `/vehicles/:reg` | user, rate-limited | → `{ok, vehicle}` (make, model, colour, year, tax status and due date, MOT status and expiry, recall, latest mileage, last 5 MOT tests); `404 vehicle_not_found`; `503` when neither DVLA nor DVSA is configured |
 | DELETE | `/account` | user | → `{ok}`; deletes the account (see below) |
 | GET | `/admin/payments` | admin | `?status=succeeded&unfulfilled=true` → `{ok, payments[]}` (includes `phone`, absent once the user deleted their account) |
 | POST | `/admin/payments/:id/fulfilled` | admin | `{note?}` → `{ok, payment}`; `409` unless the payment succeeded |
@@ -65,6 +66,8 @@ Errors look like `{ok:false, error, message?, issues?}`. Validation failures are
 
 **Bookings.** Status is one of `requested`, `quoted`, `confirmed`, `in_progress`, `completed`, `cancelled`. `price` is in pounds. If the client sends an `id`, a retried create returns the existing booking instead of making a duplicate.
 
+**Vehicle lookups.** `/vehicles/:reg` asks the DVLA Vehicle Enquiry Service (`DVLA_API_KEY`) and the DVSA MOT History API (`MOT_CLIENT_ID`, `MOT_CLIENT_SECRET`, `MOT_API_KEY`, `MOT_TOKEN_URL`) in parallel and merges what either returns, so one key alone still works. Both are free; apply at https://register-for-ves.driver-vehicle-licensing.api.gov.uk/ and https://documentation.history.mot.api.gov.uk/. Results are cached in memory for 12 hours, and each user gets `VEHICLE_LOOKUPS_PER_HOUR` (default 30). The app calls it when a registration is entered: it stores the record on the car and adds MOT and road tax reminders, and a **Refresh** button on the car page updates them.
+
 **Account deletion.** `DELETE /account` deletes the user row, synced data, bookings, notification preferences and notification log in one transaction. Payment rows are kept for accounting but anonymised: `user_id` is set to `NULL` and `user_deleted_at` is stamped; amounts, Stripe ids and dates stay. If Stripe is configured and the user has a Stripe Customer, the customer is deleted (best effort: a failure is logged and doesn't block). The user's existing token stops working because the user no longer exists (`401`). Signing in again with the same number creates a new, empty account.
 
 **Reminder scheduler.** Runs every hour (first run 30 s after boot), only between `NOTIFY_HOURS` London time. For each synced account it looks at `reminders[]` items that are not `done`, have a `due` date (`YYYY-MM-DD`), and fall within the lead time. The lead time is the reminder's own `lead`, otherwise the user's preference, otherwise `DEFAULT_LEAD_DAYS`. Each enabled channel gets one message: SMS (Twilio), email (Resend, to `emailAddress`), or a phone call (Twilio Voice `<Say>`). Sends are deduplicated per reminder + due date + channel in `notifications_sent`; a failed send is released and retried on the next run. Preferences come from `/notify/preferences`, or from the synced `notify` object if the user never called that endpoint. Push is stored but not sent yet.
@@ -78,6 +81,7 @@ Errors look like `{ok:false, error, message?, issues?}`. Validation failures are
    - Twilio: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`, `TWILIO_FROM_NUMBER`
    - Stripe: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`
    - Resend: `RESEND_API_KEY`, `EMAIL_FROM`
+   - Vehicle lookups: `DVLA_API_KEY`; `MOT_CLIENT_ID`, `MOT_CLIENT_SECRET`, `MOT_API_KEY`, `MOT_TOKEN_URL`
    - Public pages: `COMPANY_NAME`, `SUPPORT_EMAIL`
    - App Review (optional): `REVIEW_PHONE`, `REVIEW_CODE`
 4. Generate a public domain. Set the app's `VITE_API_URL` to it.

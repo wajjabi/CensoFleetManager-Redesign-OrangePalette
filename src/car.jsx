@@ -1,11 +1,12 @@
 import {useEffect, useRef, useState} from 'react';
-import {Banknote, CalendarDays, Camera, Check, Shapes, ShieldCheck, Ticket, Wrench, ChevronsUpDown, CircleDot, Download, FileImage, FileText, FolderOpen, Gauge, Plus, RefreshCw, Trash2, Upload, X} from 'lucide-react';
+import {AlertTriangle, Banknote, CalendarDays, CarFront, ClipboardCheck, Camera, Check, Shapes, ShieldCheck, Ticket, Wrench, ChevronsUpDown, CircleDot, Download, FileImage, FileText, FolderOpen, Gauge, Plus, RefreshCw, Trash2, Upload, X} from 'lucide-react';
 import {AddRow, Disclosure, Field, List, PageHeader, Plate, Row, Section, selectClass} from '@/components/parts';
 import {groupTone, pillFor, toneOfGroup} from '@/lib/theme';
 import {categories, categoryOf, documentTypes, groups, itemTitle} from '@/lib/categories';
 import {loadFile} from '@/lib/files';
 import {annualMiles, formatMiles, treadOf} from '@/lib/tyres';
 import {SetupCard} from '@/setup';
+import {describeVehicle} from '@/lib/vehicles';
 import {dateIn, daysUntil, displayDate, formatMoney, formatReg, relativeDays} from '@/lib/store';
 import {cn} from '@/lib/utils';
 
@@ -110,7 +111,7 @@ function TyresSection({car, items, onUpdate, onOpen}) {
   );
 }
 
-export function CarPage({account, carIndex, go, openItem, newItem, openDocs, openSetup, bookings}) {
+export function CarPage({account, carIndex, go, openItem, newItem, openDocs, openSetup, onRefresh, bookings}) {
   const car = account.cars[carIndex];
   const items = activeItems(account).filter(item => item.car === carIndex);
   const done = account.reminders.map((item, index) => ({...item, index}))
@@ -133,6 +134,7 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs, ope
         description="Every date, charge, booking and document for this car. Tap a section to open it."
       >
         <Plate reg={car.reg} size="lg" className="mt-4" />
+        {car.details && <p className="mt-3 text-[16px] font-bold">{describeVehicle(car.details)}</p>}
         <SetupCard car={car} onOpen={() => openSetup(carIndex)} className="mt-4" />
       </PageHeader>
 
@@ -183,6 +185,8 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs, ope
           );
         })}
 
+        {car.details && <VehicleRecord details={car.details} onRefresh={onRefresh} />}
+
         <TyresSection car={car} items={items} onUpdate={() => openSetup(carIndex, ['mileage', 'tyres'])} onOpen={openItem} />
 
         {bookings}
@@ -219,6 +223,59 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs, ope
   );
 }
 
+
+// What the DVLA and DVSA hold for this car: tax, MOT, recalls and the last MOT's advisories.
+function VehicleRecord({details, onRefresh}) {
+  const [busy, setBusy] = useState(false);
+  const last = details.motTests?.[0];
+  const notes = last ? [...last.failures.map(item => item.text), ...last.advisories] : [];
+  const taxed = details.taxStatus === 'Taxed';
+  const motOk = details.motStatus ? details.motStatus === 'Valid' : daysUntil(details.motDue) >= 0;
+  const warning = details.recall || !taxed || !motOk;
+  const facts = [details.fuel, details.engineCc && `${details.engineCc}cc`, details.firstRegistered && `registered ${new Intl.DateTimeFormat('en-GB', {month: 'short', year: 'numeric'}).format(new Date(`${details.firstRegistered.slice(0, 7)}-15T12:00`))}`].filter(Boolean);
+  async function refresh() {
+    setBusy(true);
+    try { await onRefresh(); } finally { setBusy(false); }
+  }
+  return (
+    <Disclosure
+      icon={CarFront}
+      iconBg="bg-cream"
+      title="Vehicle record"
+      summary={`${details.taxStatus || 'Tax unknown'} · MOT ${motOk ? 'valid' : 'not valid'}${details.recall ? ' · open recall' : ''}`}
+      badge={warning && <span className="f-pill pill-urgent shrink-0"><AlertTriangle aria-hidden="true" />Check</span>}
+    >
+      <List>
+        <Row icon={ShieldCheck} iconBg={taxed ? 'bg-green' : 'bg-red'} iconFg={taxed ? undefined : 'text-white'} title={`Road tax: ${details.taxStatus || 'unknown'}`} meta={details.taxDue ? `Due ${displayDate(details.taxDue)}` : 'No due date held'} />
+        <Row icon={ClipboardCheck} iconBg={motOk ? 'bg-green' : 'bg-red'} iconFg={motOk ? undefined : 'text-white'} title={`MOT: ${motOk ? 'valid' : 'not valid'}`} meta={details.motDue ? `Expires ${displayDate(details.motDue)}` : 'No expiry date held'} />
+        {details.recall && <Row icon={AlertTriangle} iconBg="bg-red" iconFg="text-white" title="Open safety recall" meta="A dealer will fix it free" />}
+        {last && (
+          <Row
+            icon={Gauge}
+            iconBg="bg-blue"
+            title={`Last MOT: ${last.result === 'pass' ? 'passed' : last.result === 'fail' ? 'failed' : last.result}`}
+            meta={[displayDate(last.date), last.mileage !== null && `${last.mileage.toLocaleString('en-GB')} ${last.unit === 'km' ? 'km' : 'miles'}`].filter(Boolean).join(' · ')}
+          />
+        )}
+      </List>
+      {notes.length > 0 && (
+        <div className="mt-3">
+          <p className="f-label">{last.failures.length ? 'Last MOT failures and advisories' : 'Last MOT advisories'}</p>
+          <ul className="mt-2 grid gap-1.5 text-[15px] font-semibold">
+            {last.failures.map(item => <li key={item.text} className="flex gap-2"><span className="f-pill pill-urgent shrink-0">{item.dangerous ? 'Dangerous' : 'Fail'}</span><span>{item.text}</span></li>)}
+            {last.advisories.map(text => <li key={text} className="flex gap-2"><span className="f-pill pill-soon shrink-0">Advisory</span><span>{text}</span></li>)}
+          </ul>
+        </div>
+      )}
+      <p className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[13px] font-semibold text-ink-soft">
+        <span>{[...facts, `checked ${displayDate(details.checked)}`].join(' · ')}</span>
+        <button type="button" onClick={refresh} disabled={busy} className="f-link text-[14px] disabled:opacity-60">
+          <RefreshCw className={cn('mr-1 inline size-4', busy && 'animate-spin')} aria-hidden="true" />Refresh
+        </button>
+      </p>
+    </Disclosure>
+  );
+}
 
 export function FormRow({label, htmlFor, children, onClick}) {
   return (

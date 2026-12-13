@@ -16,6 +16,7 @@ import {StepFlow, Welcome, easeBack, nameStep, phoneInput, regInput} from '@/flo
 import {prototypeAuth, sendCode, verifyCode} from '@/lib/auth';
 import {api, getToken, hasApi, setToken} from '@/lib/api';
 import {pullAccount, pushAccount} from '@/lib/sync';
+import {describeVehicle, fromLookup, lookupVehicle} from '@/lib/vehicles';
 import {categoryOf, isNotice} from '@/lib/categories';
 import {deleteFile, saveFile} from '@/lib/files';
 import {
@@ -55,6 +56,9 @@ export function App() {
     return () => clearTimeout(timer);
   }, [account]); // eslint-disable-line react-hooks/exhaustive-deps
   const remote = useRef(null);
+  // Vehicle lookups made at the registration step, by reg; and a reg the DVLA didn't know that the user confirmed.
+  const looked = useRef({});
+  const unknownReg = useRef('');
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 4000);
@@ -138,7 +142,7 @@ export function App() {
       key: 'reg',
       plate: true,
       question: 'And your vehicle registration?',
-      validate: value => validReg(value) ? '' : 'Enter a registration, like AB12 CDE.',
+      validate: value => validReg(value) ? checkReg(value) : 'Enter a registration, like AB12 CDE.',
       input: regInput,
     },
   ];
@@ -157,16 +161,38 @@ export function App() {
     plate: true,
     question: 'Add a vehicle',
     validate: value => !validReg(value) ? 'Enter a registration, like AB12 CDE.'
-      : account?.cars.some(car => car.reg === normaliseReg(value)) ? 'This vehicle is already on your account.' : '',
+      : account?.cars.some(car => car.reg === normaliseReg(value)) ? 'This vehicle is already on your account.' : checkReg(value),
     input: regInput,
   }];
 
+  // Looks the reg up before moving on. Only an unknown reg stops the flow, and only once.
+  async function checkReg(value) {
+    const reg = normaliseReg(value);
+    const result = await lookupVehicle(reg);
+    looked.current[reg] = result?.vehicle || null;
+    if (result?.notFound && unknownReg.current !== reg) {
+      unknownReg.current = reg;
+      return `We couldn’t find ${formatReg(reg)} with the DVLA. Check it, or tap Continue again to add it anyway.`;
+    }
+    return '';
+  }
+  // A new car from its reg, with whatever the lookup found.
+  function newCar(value) {
+    const reg = normaliseReg(value);
+    const {details, items, answered} = fromLookup(looked.current[reg]);
+    const car = {reg, ...(details && {details}), ...(answered.length && {setup: Object.fromEntries(answered.map(key => [key, 'answered']))})};
+    const found = details && describeVehicle(details);
+    const message = found ? `Found your ${found.split(' · ')[0]}.${items.length ? ` ${items.map(item => item.category === 'MOT' ? 'MOT' : 'road tax').join(' and ')} date${items.length > 1 ? 's' : ''} added.` : ''}` : '';
+    return {car, items, message};
+  }
+
   function signup({name, phone, reg}) {
     const id = normalisePhone(phone);
-    const created = {name: name.trim().split(/\s+/)[0], phone: id, cars: [{reg: normaliseReg(reg)}], reminders: []};
+    const {car, items, message} = newCar(reg);
+    const created = {name: name.trim().split(/\s+/)[0], phone: id, cars: [car], reminders: items.reduce((list, item) => upsert(list, 0, item), [])};
     setCarIndex(0);
     setSetupOnly(null);
-    commit({accounts: {...store.accounts, [id]: created}, current: id}, '', 'setup');
+    commit({accounts: {...store.accounts, [id]: created}, current: id}, message, 'setup');
   }
   function login({phone}) {
     const id = normalisePhone(phone);
@@ -197,9 +223,25 @@ export function App() {
 
   // Vehicles and notices
   function addVehicle({reg}) {
-    setCarIndex(account.cars.length);
+    const carNo = account.cars.length;
+    const {car, items, message} = newCar(reg);
+    setCarIndex(carNo);
     setSetupOnly(null);
-    updateAccount({cars: [...account.cars, {reg: normaliseReg(reg)}]}, '', 'setup');
+    updateAccount({cars: [...account.cars, car], reminders: items.reduce((list, item) => upsert(list, carNo, item), account.reminders)}, message, 'setup');
+  }
+  // Fetch the latest DVLA/DVSA record for a car and move its MOT and tax dates if they changed.
+  async function refreshVehicle(carNo) {
+    const result = await lookupVehicle(account.cars[carNo].reg);
+    if (!result?.vehicle) {
+      setToast(result?.notFound ? 'The DVLA has no record of this registration.' : 'Couldn’t update the vehicle details. Try again later.');
+      return;
+    }
+    const {details, items} = fromLookup(result.vehicle);
+    save(current => ({
+      cars: current.cars.map((entry, i) => i === carNo ? {...entry, details} : entry),
+      reminders: items.reduce((list, item) => upsert(list, carNo, item), current.reminders),
+    }));
+    setToast('Vehicle details updated.');
   }
 
   // Setup answers save as they go, without leaving the flow.
@@ -352,7 +394,7 @@ export function App() {
     screen = (
       <AppFrame page={page} back={back} go={go}>
         {page === 'dashboard' && <Dashboard account={account} go={go} openItem={openItem} openCar={openCar} openSetup={openSetup} newItem={newItem} openDocs={openDocs} openBooking={id => openBooking({id})} bookService={car => openBooking({draft: {car, types: ['Service']}})} />}
-        {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} openSetup={openSetup} bookings={<BookingsSection account={account} carIndex={carIndex} onOpen={id => openBooking({id})} onBook={() => openBooking({draft: {car: carIndex, types: ['Service']}})} />} />}
+        {page === 'car' && <CarPage account={account} carIndex={carIndex} go={go} openItem={openItem} newItem={newItem} openDocs={openDocs} openSetup={openSetup} onRefresh={() => refreshVehicle(carIndex)} bookings={<BookingsSection account={account} carIndex={carIndex} onOpen={id => openBooking({id})} onBook={() => openBooking({draft: {car: carIndex, types: ['Service']}})} />} />}
         {page === 'book' && booking?.draft && <BookingRequest account={account} draft={booking.draft} onBack={() => go(booking.from)} onSubmit={requestBooking} />}
         {page === 'booking' && viewing && <BookingDetail account={account} booking={viewing} backLabel={booking.from === 'dashboard' ? 'Home' : formatReg(account.cars[viewing.car]?.reg || '')} onBack={() => go(booking.from)} onCancel={cancelBooking} />}
         {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}

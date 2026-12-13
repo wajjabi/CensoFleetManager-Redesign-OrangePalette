@@ -49,6 +49,19 @@ export function loadConfig(env = process.env, log = console) {
       from: env.TWILIO_FROM_NUMBER || '',
       messagingServiceSid: env.TWILIO_MESSAGING_SERVICE_SID || '',
     },
+    dvla: {
+      apiKey: env.DVLA_API_KEY || '',
+      baseUrl: (env.DVLA_API_URL || 'https://driver-vehicle-licensing.api.gov.uk').replace(/\/+$/, ''),
+    },
+    mot: {
+      clientId: env.MOT_CLIENT_ID || '',
+      clientSecret: env.MOT_CLIENT_SECRET || '',
+      apiKey: env.MOT_API_KEY || '',
+      tokenUrl: env.MOT_TOKEN_URL || '',
+      scope: env.MOT_SCOPE || 'https://tapi.dvsa.gov.uk/.default',
+      baseUrl: (env.MOT_API_URL || 'https://history.mot.api.gov.uk').replace(/\/+$/, ''),
+    },
+    vehicleLookupsPerHour: int(env.VEHICLE_LOOKUPS_PER_HOUR, 30),
     stripe: {
       secretKey: env.STRIPE_SECRET_KEY || '',
       webhookSecret: env.STRIPE_WEBHOOK_SECRET || '',

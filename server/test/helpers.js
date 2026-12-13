@@ -10,7 +10,7 @@ export async function setup({env = {}, services = {}} = {}) {
   const db = new Pool();
   await migrate(db, quietLog);
   const config = loadConfig({JWT_SECRET: 'test-secret', DEV_OTP: '123456', ADMIN_TOKEN: 'admin-test', DISABLE_SCHEDULER: 'true', ...env}, quietLog);
-  const allServices = {verify: null, sms: null, voice: null, email: null, stripe: null, ...services};
+  const allServices = {verify: null, sms: null, voice: null, email: null, stripe: null, dvla: null, mot: null, ...services};
   const app = createApp({db, config, services: allServices, log: quietLog});
 
   const request = async (method, path, {body, token, headers = {}} = {}) => {
