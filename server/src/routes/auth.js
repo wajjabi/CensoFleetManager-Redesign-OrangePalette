@@ -20,7 +20,13 @@ export function authRoutes({db, config, services, log}) {
 
   const limit = (limiter, key) => {
     const {allowed, retryAfter} = limiter.hit(key);
-    if (!allowed) throw new HttpError(429, 'too_many_requests', {retryAfter});
+    if (!allowed) {
+      const minutes = Math.max(1, Math.ceil(retryAfter / 60));
+      throw new HttpError(429, 'too_many_requests', {
+        retryAfter,
+        message: `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+      });
+    }
   };
 
   app.post('/send-code', async c => {

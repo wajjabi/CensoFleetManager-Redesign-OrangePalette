@@ -65,6 +65,7 @@ test('auth endpoints are rate limited per phone', async () => {
   const limited = await send();
   assert.equal(limited.status, 429);
   assert.ok(limited.body.retryAfter > 0);
+  assert.match(limited.body.message, /^Too many attempts\. Try again in \d+ minutes?\.$/);
 });
 
 test('protected routes need a valid bearer token', async () => {
