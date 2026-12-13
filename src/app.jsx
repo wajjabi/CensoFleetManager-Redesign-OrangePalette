@@ -17,10 +17,11 @@ import {prototypeAuth, sendCode, verifyCode} from '@/lib/auth';
 import {api, getToken, hasApi, setToken} from '@/lib/api';
 import {pullAccount, pushAccount} from '@/lib/sync';
 import {describeVehicle, fromLookup, lookupVehicle} from '@/lib/vehicles';
+import {lapseDiscounts, parseNotice} from '@/lib/notice';
 import {categoryOf, isNotice} from '@/lib/categories';
 import {deleteFile, saveFile} from '@/lib/files';
 import {
-  addMonths, dateIn, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
+  addMonths, dateIn, displayDate, formatMoney, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
   uid, writeStore,
 } from '@/lib/store';
 
@@ -81,6 +82,18 @@ export function App() {
   }
 
   useBookingSync(account, save);
+
+  // A scanned ticket whose early-payment date has passed now needs the full amount by the final deadline.
+  useEffect(() => {
+    if (!account) return;
+    const {lapsed} = lapseDiscounts(account.reminders, dateIn(0));
+    if (!lapsed.length) return;
+    save(current => ({reminders: lapseDiscounts(current.reminders, dateIn(0)).reminders}));
+    const [first] = lapsed;
+    setToast(lapsed.length > 1
+      ? `${lapsed.length} early-payment discounts have ended. Your reminders now show the full amounts.`
+      : `The early-payment discount on your ${categoryOf(first.category).label.toLowerCase()} has ended. It’s now ${formatMoney(first.amount)} by ${displayDate(first.due)}.`);
+  }, [account]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Accounts
   const accountExists = phone => Boolean(store.accounts[normalisePhone(phone)]);
@@ -320,6 +333,8 @@ export function App() {
   function saveNotice(values) {
     const entry = {...notice, ...values, lead: notice.lead || (isNotice(values) ? '1 day before' : '14 days before')};
     delete entry.index;
+    // Keep what the photo said about the deadlines; drop the reading notes.
+    if (entry.scan) entry.scan = entry.scan.failed ? undefined : {issuer: entry.scan.issuer, discount: entry.scan.discount, full: entry.scan.full};
     if (!categoryOf(entry.category).custom) delete entry.title;
     const reminders = notice.index === undefined ? [...account.reminders, entry]
       : account.reminders.map((item, index) => index === notice.index ? entry : item);
@@ -398,7 +413,7 @@ export function App() {
         {page === 'book' && booking?.draft && <BookingRequest account={account} draft={booking.draft} onBack={() => go(booking.from)} onSubmit={requestBooking} />}
         {page === 'booking' && viewing && <BookingDetail account={account} booking={viewing} backLabel={booking.from === 'dashboard' ? 'Home' : formatReg(account.cars[viewing.car]?.reg || '')} onBack={() => go(booking.from)} onCancel={cancelBooking} />}
         {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}
-        {page === 'scan' && <Scan go={go} openNotice={openNotice} />}
+        {page === 'scan' && <Scan account={account} go={go} openNotice={openNotice} />}
         {page === 'account' && <Account key={store.current} account={account} onChange={changes => save(() => changes)} onToast={setToast} logout={logout} onDelete={deleteAccount} />}
         {page === 'checkout' && notice && <Checkout key={notice.index} account={account} item={notice} onBack={() => go('review')} onCard={card => save(() => ({card}))} onPaid={result => payItem(notice.index, result)} onClose={() => go(after())} />}
       </AppFrame>
@@ -490,36 +505,68 @@ function AppFrame({page, back, go, children}) {
   );
 }
 
-function Scan({go, openNotice}) {
+function Scan({account, go, openNotice}) {
+  const [progress, setProgress] = useState(null);
+
+  async function read(image) {
+    setProgress(0);
+    let scanned;
+    try {
+      const {readText} = await import('@/lib/ocr');
+      const text = await readText(image, fraction => setProgress(Math.round(fraction * 100)));
+      const {car, found, issuer, discount, full, ...fields} = parseNotice(text, {cars: account.cars});
+      scanned = {...fields, ...(car !== null && {car}), source: 'scan', scan: {issuer, discount, full, found}};
+      if (!found.length) scanned = {...newNotice, source: 'scan', scan: {failed: true}};
+    } catch {
+      scanned = {...newNotice, source: 'scan', scan: {failed: true}};
+    }
+    setProgress(null);
+    openNotice({...newNotice, ...scanned}, undefined, image);
+  }
+
+  const reading = progress !== null;
   return (
     <>
       <PageHeader
         onBack={() => go('dashboard')}
         tone="yellow"
         title="Scan a notice"
-        description="Photograph a parking ticket or penalty notice. We’ll pull out the deadline for you to check."
+        description="Photograph a parking ticket or penalty notice. We’ll read the deadline and amount for you to check. The photo stays on your phone."
       />
-      <label className="f-card f-press mt-8 flex aspect-[4/3] flex-col items-center justify-center gap-3 border-dashed bg-cream text-center focus-within:outline-3 focus-within:outline-offset-3 focus-within:outline-ink">
-        <span className="f-tile-ic is-lg bg-orange"><ImageUp aria-hidden="true" /></span>
-        <span className="mt-2 f-h2">Take or choose a photo</span>
-        <span className="text-[15px] font-semibold text-ink-soft">JPG, PNG or HEIC</span>
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="sr-only"
-          onChange={event => {
-            const image = event.target.files[0];
-            if (image) openNotice(newNotice, undefined, image);
-          }}
-        />
-      </label>
+      {reading ? (
+        <div role="status" aria-live="polite" className="f-card mt-8 flex aspect-[4/3] flex-col items-center justify-center gap-4 bg-cream px-8 text-center">
+          <span className="f-tile-ic is-lg bg-orange"><ScanLine aria-hidden="true" /></span>
+          <span className="f-h2">Reading your notice…</span>
+          <span className="h-3 w-full overflow-hidden rounded-full border-[2.5px] border-ink bg-paper">
+            <span className="block h-full bg-orange transition-[width] duration-300" style={{width: `${progress}%`}} />
+          </span>
+          <span className="text-[15px] font-semibold text-ink-soft">{progress < 35 ? 'Getting ready. The first scan takes a little longer.' : `${progress}%`}</span>
+        </div>
+      ) : (
+        <label className="f-card f-press mt-8 flex aspect-[4/3] flex-col items-center justify-center gap-3 border-dashed bg-cream text-center focus-within:outline-3 focus-within:outline-offset-3 focus-within:outline-ink">
+          <span className="f-tile-ic is-lg bg-orange"><ImageUp aria-hidden="true" /></span>
+          <span className="mt-2 f-h2">Take or choose a photo</span>
+          <span className="text-[15px] font-semibold text-ink-soft">Lay it flat, in good light, with the whole page in view</span>
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            onChange={event => {
+              const image = event.target.files[0];
+              event.target.value = '';
+              if (image) read(image);
+            }}
+          />
+        </label>
+      )}
       <div className="my-7 flex items-center gap-3 f-label" aria-hidden="true">
         <span className="h-[3px] flex-1 rounded-full bg-ink" />or<span className="h-[3px] flex-1 rounded-full bg-ink" />
       </div>
       <button
         type="button"
-        className="f-btn f-btn-secondary f-btn-block"
+        disabled={reading}
+        className="f-btn f-btn-secondary f-btn-block disabled:opacity-60"
         onClick={() => openNotice({...newNotice, detail: 'DEMO1234', due: dateIn(14), source: 'demo-notice'})}
       >
         <Plus aria-hidden="true" />Try a sample parking ticket

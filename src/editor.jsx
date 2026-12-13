@@ -107,6 +107,28 @@ function ActionRow({icon: Icon, children, meta, onClick, destructive, tile = 'bg
   );
 }
 
+// Shown above a freshly scanned notice: what was read, and a nudge to check it against the paper.
+function ScanNote({scan}) {
+  if (scan.failed) {
+    return (
+      <p role="status" className="f-card-sm mt-7 bg-yellow px-4 py-3 text-[15px] font-semibold">
+        We couldn’t read this photo. Fill in the details from the notice, or try another photo in better light.
+      </p>
+    );
+  }
+  const lines = [
+    scan.discount?.amount && `${formatMoney(scan.discount.amount)} if paid by ${displayDate(scan.discount.due)}`,
+    scan.full?.amount && `${formatMoney(scan.full.amount)}${scan.full.due ? ` by ${displayDate(scan.full.due)}` : ''}`,
+  ].filter(Boolean);
+  return (
+    <div role="status" className="f-card-sm mt-7 bg-blue px-4 py-3">
+      <p className="font-display text-[16px] font-bold">Read from your photo{scan.issuer ? `: ${scan.issuer}` : ''}</p>
+      {lines.length > 0 && <p className="mt-1 text-[15px] font-semibold">{lines.join(' · ')}</p>}
+      <p className="mt-1 text-[14px] font-semibold">Check every detail against the notice before you save.</p>
+    </div>
+  );
+}
+
 export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete, onPay, onBook}) {
   const existing = item.index !== undefined;
   const [categoryId, setCategoryId] = useState(item.category);
@@ -194,6 +216,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
 
       <main className="flex-1 px-5 pt-2 pb-40">
         <motion.div initial={{opacity: 0, y: 16}} animate={{opacity: 1, y: 0}} transition={{duration: 0.5, ease, delay: 0.1}}>
+          {item.scan && item.index === undefined && <ScanNote scan={item.scan} />}
           {photo && <img className="f-card-sm mt-7 max-h-60 w-full bg-paper object-contain" src={photo} alt="Photo of the notice" />}
 
           {category.custom && (
