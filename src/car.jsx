@@ -19,6 +19,18 @@ export const toneFor = due => {
 };
 const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999');
 export const activeItems = account => account.reminders.map((item, index) => ({...item, index})).filter(item => !item.done).sort(byDue);
+// Every time something was done on this car, newest first: rolled-forward repeats keep a history list,
+// one-off items (and older data without history) count once from lastDone.
+export function historyOf(account, carIndex) {
+  const entries = [];
+  account.reminders.forEach((item, index) => {
+    if (item.car !== carIndex) return;
+    const logged = item.history || [];
+    logged.forEach(entry => entries.push({index, item, date: entry.date, amount: entry.amount, paid: entry.paid}));
+    if (item.done && item.lastDone && !logged.some(entry => entry.date === item.lastDone)) entries.push({index, item, date: item.lastDone, amount: item.payment?.total ?? item.amount, paid: Boolean(item.payment)});
+  });
+  return entries.sort((a, b) => b.date.localeCompare(a.date));
+}
 export const monthlyTotal = items => items.filter(item => Number(item.repeat) === 1 && item.amount).reduce((sum, item) => sum + Number(item.amount), 0);
 
 export function ItemRow({item, account, showCar, onOpen}) {
@@ -114,8 +126,9 @@ function TyresSection({car, items, onUpdate, onOpen}) {
 export function CarPage({account, carIndex, go, openItem, newItem, openDocs, openSetup, onRefresh, bookings}) {
   const car = account.cars[carIndex];
   const items = activeItems(account).filter(item => item.car === carIndex);
-  const done = account.reminders.map((item, index) => ({...item, index}))
-    .filter(item => item.car === carIndex && item.done).slice(-5).reverse();
+  const history = historyOf(account, carIndex);
+  const [allHistory, setAllHistory] = useState(false);
+  const spent = history.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
   const docs = (account.documents || []).filter(doc => doc.car === carIndex);
   const overdue = items.filter(item => daysUntil(item.due) < 0).length;
   const soon = items.filter(item => { const days = daysUntil(item.due); return days !== null && days >= 0 && days <= 30; }).length;
@@ -205,13 +218,19 @@ export function CarPage({account, carIndex, go, openItem, newItem, openDocs, ope
           </List>
         </Disclosure>
 
-        {done.length > 0 && (
-          <Disclosure icon={Check} iconBg="bg-green" title="Recently completed" summary={`${done.length} done · latest ${itemTitle(done[0])}`}>
+        {history.length > 0 && (
+          <Disclosure icon={Check} iconBg="bg-green" title="History" summary={`${history.length} done${spent ? ` · ${formatMoney(spent)} recorded` : ''} · latest ${itemTitle(history[0].item)}`}>
             <List>
-              {done.map(item => (
-                <Row key={item.index} icon={Check} iconBg="bg-green" title={itemTitle(item)} meta={`Done ${displayDate(item.lastDone || item.due)}`} onClick={() => openItem(item)} />
-              ))}
+              {(allHistory ? history : history.slice(0, 8)).map(entry => {
+                const category = categoryOf(entry.item.category);
+                return (
+                  <Row key={`${entry.index}-${entry.date}`} icon={category.icon} iconBg="bg-green" title={itemTitle(entry.item)}
+                    meta={[`${entry.paid ? 'Paid' : 'Done'} ${displayDate(entry.date)}`, formatMoney(entry.amount)].filter(Boolean).join(' · ')}
+                    onClick={() => openItem({...entry.item, index: entry.index})} />
+                );
+              })}
             </List>
+            {history.length > 8 && !allHistory && <button type="button" onClick={() => setAllHistory(true)} className="f-link mt-3 text-[14px]">Show all {history.length}</button>}
           </Disclosure>
         )}
       </div>

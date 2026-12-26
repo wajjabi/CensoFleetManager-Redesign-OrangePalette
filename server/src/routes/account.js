@@ -11,7 +11,8 @@ export function accountRoutes({db, services, log}) {
     try {
       await client.query('BEGIN');
       await client.query('UPDATE payments SET user_id = NULL, user_deleted_at = now(), updated_at = now() WHERE user_id = $1', [user.id]);
-      for (const table of ['account_data', 'bookings', 'notify_prefs', 'notifications_sent']) {
+      await client.query('UPDATE feedback SET user_id = NULL WHERE user_id = $1', [user.id]);
+      for (const table of ['account_data', 'bookings', 'notify_prefs', 'notifications_sent', 'perk_requests', 'device_tokens', 'documents']) {
         await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [user.id]);
       }
       await client.query('DELETE FROM users WHERE id = $1', [user.id]);
@@ -23,6 +24,7 @@ export function accountRoutes({db, services, log}) {
       client.release();
     }
 
+    // Deleting the Stripe customer below also cancels any subscription.
     if (user.stripe_customer_id && services.stripe) {
       try {
         await services.stripe.customers.del(user.stripe_customer_id);

@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {CalendarCheck, CalendarRange, Check, MapPin, Store, Truck, X, Zap} from 'lucide-react';
+import {CalendarCheck, CalendarRange, Check, MapPin, Sparkles, Star, Store, Truck, Warehouse, X, Zap} from 'lucide-react';
 import {AddRow, Disclosure, List, PageHeader, Plate, Row} from '@/components/parts';
 import {DateRow, FormRow, SelectRow, inlineInput} from '@/car';
 import {PrimaryButton} from '@/flow';
@@ -9,6 +9,8 @@ import {
   statusLabel, statuses, validPostcode,
 } from '@/lib/bookings';
 import {dateIn, displayDate, formatMoney, formatReg, uid} from '@/lib/store';
+import {api} from '@/lib/api';
+import {hasTier, planOf} from '@/lib/plans';
 import {cn} from '@/lib/utils';
 
 // created is a UTC timestamp; show the local calendar day.
@@ -26,7 +28,7 @@ const formatSlot = slot => {
 
 // Pull confirmed slots and statuses from the booking desk when one is configured.
 export function useBookingSync(account, save) {
-  const phone = account?.phone;
+  const phone = account?.phone || account?.email; // whoever is signed in
   useEffect(() => {
     if (!hasApi || !phone || !account?.bookings?.length) return;
     let live = true;
@@ -76,7 +78,23 @@ export function BookingRequest({account, draft, onBack, onSubmit}) {
   const [dates, setDates] = useState(['', '', '']);
   const [mode, setMode] = useState(last?.mode || 'collect');
   const [errors, setErrors] = useState({});
+  const [postcode, setPostcode] = useState(last?.postcode || account.postcode || '');
+  const [garages, setGarages] = useState([]);
+  const [garageId, setGarageId] = useState('');
   const earliest = dateIn(1);
+  const premium = hasTier(planOf(account), 'premium');
+
+  // Garages the desk works with, nearest to the postcode first. Only with a server that has some listed.
+  useEffect(() => {
+    if (!hasApi || !types.length) { setGarages([]); return; }
+    let live = true;
+    const timer = setTimeout(() => {
+      const query = new URLSearchParams({service: types[0], ...(validPostcode(postcode) && {postcode})});
+      api('GET', `/garages?${query}`).then(data => { if (live) setGarages(data.garages || []); }).catch(() => { if (live) setGarages([]); });
+    }, 300);
+    return () => { live = false; clearTimeout(timer); };
+  }, [types.join(','), postcode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownGarages = garages.filter(g => !g.modes?.length || g.modes.includes(mode)).slice(0, 6);
 
   const toggle = id => {
     setTypes(current => current.includes(id) ? current.filter(type => type !== id) : [...current, id]);
@@ -111,6 +129,7 @@ export function BookingRequest({account, draft, onBack, onSubmit}) {
       postcode: formatPostcode(values.postcode),
       address: values.address?.trim() || '',
       notes: values.notes?.trim() || '',
+      ...(garageId && shownGarages.some(g => g.id === garageId) && {garageId, garage: shownGarages.find(g => g.id === garageId).name}),
       status: 'requested',
       created: new Date().toISOString(),
     });
@@ -154,9 +173,11 @@ export function BookingRequest({account, draft, onBack, onSubmit}) {
           ))}
         </Group>
 
+        {mode === 'collect' && premium && <p className="mt-3 flex items-center gap-2 text-[14px] font-semibold"><Sparkles className="size-4" aria-hidden="true" />Collection is part of your Premium plan.</p>}
+
         <Group title="Where">
           <FormRow label="Postcode" htmlFor="postcode">
-            <input id="postcode" name="postcode" defaultValue={last?.postcode || account.postcode || ''} autoComplete="postal-code" autoCapitalize="characters" maxLength={8} placeholder="Required" aria-invalid={Boolean(errors.postcode)} className={cn(inlineInput, 'uppercase placeholder:normal-case')} />
+            <input id="postcode" name="postcode" value={postcode} onChange={event => setPostcode(event.target.value)} autoComplete="postal-code" autoCapitalize="characters" maxLength={8} placeholder="Required" aria-invalid={Boolean(errors.postcode)} className={cn(inlineInput, 'uppercase placeholder:normal-case')} />
           </FormRow>
           {mode !== 'dropoff' && (
             <FormRow label="Address" htmlFor="address">
@@ -165,6 +186,16 @@ export function BookingRequest({account, draft, onBack, onSubmit}) {
           )}
         </Group>
         <FormError>{errors.postcode || errors.address}</FormError>
+
+        {shownGarages.length > 0 && (
+          <Group title="Garage">
+            <Choice role="radio" icon={Zap} label="Let Fleet choose the best one" checked={!garageId} onToggle={() => setGarageId('')} />
+            {shownGarages.map(garage => (
+              <Choice key={garage.id} role="radio" icon={garage.rating >= 4.5 ? Star : Warehouse} checked={garageId === garage.id} onToggle={() => setGarageId(garage.id)}
+                label={`${garage.name}${garage.postcode ? ` · ${garage.postcode}` : ''}${garage.rating ? ` · ${garage.rating.toFixed(1)}★` : ''}`} />
+            ))}
+          </Group>
+        )}
 
         <div className="mt-5">
           <List>
@@ -216,7 +247,7 @@ const Info = ({label, children}) => children ? <FormRow label={label}><span clas
 export function BookingDetail({account, booking, onBack, backLabel, onCancel}) {
   const car = account.cars[booking.car];
   const when = booking.first ? 'First available' : booking.dates.map(displayDate).join(', ');
-  const confirmed = booking.slot || booking.garage || booking.price;
+  const confirmed = booking.slot || booking.garage || booking.price || booking.reference;
   return (
     <>
       <PageHeader
@@ -234,7 +265,7 @@ export function BookingDetail({account, booking, onBack, backLabel, onCancel}) {
         <div className="mt-4">
           <List>
             <Info label="Slot">{booking.slot && formatSlot(booking.slot)}</Info>
-            <Info label="Garage">{booking.garage}</Info>
+            <Info label="Garage">{booking.garage}{booking.status === 'requested' && booking.garageId ? ' (your choice)' : ''}</Info>
             <Info label="Price">{formatMoney(booking.price) || booking.price}</Info>
             <Info label="Reference">{booking.reference}</Info>
           </List>

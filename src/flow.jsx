@@ -14,6 +14,7 @@ export const nameStep = {
   validate: value => value.trim().length >= 2 ? '' : 'Enter your name.',
   input: {type: 'text', autoComplete: 'name', autoCapitalize: 'words', placeholder: 'Full name', maxLength: 80, spellCheck: false},
 };
+export const emailInput = {type: 'email', inputMode: 'email', autoComplete: 'email', placeholder: 'you@example.com', maxLength: 254, autoCapitalize: 'none', spellCheck: false};
 export const phoneInput = {type: 'tel', inputMode: 'tel', autoComplete: 'tel', placeholder: '07700 900123', maxLength: 20};
 export const regInput = {type: 'text', autoComplete: 'off', autoCapitalize: 'characters', autoCorrect: 'off', spellCheck: false, placeholder: 'AB12 CDE', maxLength: 10};
 

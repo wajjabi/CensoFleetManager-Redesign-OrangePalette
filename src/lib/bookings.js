@@ -14,11 +14,13 @@ export const modeLabel = id => modes.find(mode => mode.id === id)?.label || id;
 
 export const statuses = [
   {id: 'requested', label: 'Requested'},
+  {id: 'quoted', label: 'Quote ready'},
   {id: 'confirmed', label: 'Confirmed'},
+  {id: 'in_progress', label: 'In progress'},
   {id: 'completed', label: 'Completed'},
 ];
 export const statusLabel = id => id === 'cancelled' ? 'Cancelled' : statuses.find(status => status.id === id)?.label || id;
-export const isOpen = booking => booking.status === 'requested' || booking.status === 'confirmed';
+export const isOpen = booking => ['requested', 'quoted', 'confirmed', 'in_progress'].includes(booking.status);
 export const openBookings = account => (account.bookings || []).filter(isOpen);
 export const bookingTitle = booking => booking.types.map(type => categoryOf(type).label).join(' & ');
 
@@ -29,7 +31,7 @@ export const formatPostcode = value => {
 };
 
 // Fields the booking desk owns; everything else stays as the customer entered it.
-const REMOTE_FIELDS = ['status', 'slot', 'garage', 'price', 'reference'];
+const REMOTE_FIELDS = ['status', 'slot', 'garage', 'garageId', 'price', 'reference'];
 const pick = data => Object.fromEntries(REMOTE_FIELDS.filter(key => data?.[key] !== undefined && data[key] !== null).map(key => [key, data[key]]));
 
 // Returns the desk's updates for this booking, or null when local only / unreachable.
@@ -46,6 +48,7 @@ export async function sendBooking(booking, account) {
       mode: booking.mode || '',
       address: [booking.address, booking.postcode].filter(Boolean).join(', '),
       notes: booking.notes || '',
+      ...(booking.garageId && {garageId: booking.garageId}),
     });
     return {...pick(data.booking), synced: true};
   } catch {

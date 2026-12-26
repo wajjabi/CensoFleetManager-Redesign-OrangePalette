@@ -122,7 +122,7 @@ export function Checkout({account, item, onBack, onCard, onPaid, onClose}) {
     setError('');
     const id = item.id || uid();
     try {
-      const {ref} = await pay({customer: account.phone, reminderId: id, amount, fee, description: item.category});
+      const {ref} = await pay({customer: account.phone || account.email, reminderId: id, amount, fee, description: item.category});
       const payment = {paidAt: new Date().toISOString(), amount, fee, total, ref, last4: card.last4};
       onPaid({payment, amount, id});
       setReceipt(payment);
@@ -193,7 +193,7 @@ export function Checkout({account, item, onBack, onCard, onPaid, onClose}) {
       </form>
 
       <Section title="Pay with">
-        <PaymentMethod card={card} customer={account.phone} onChange={onCard} />
+        <PaymentMethod card={card} customer={account.phone || account.email} onChange={onCard} />
       </Section>
 
       {error && <p role="alert" className="f-error mt-5">{error}</p>}

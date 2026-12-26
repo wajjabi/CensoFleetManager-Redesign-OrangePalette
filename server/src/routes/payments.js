@@ -44,7 +44,7 @@ async function ensureCustomer(db, stripe, user) {
   return customer.id;
 }
 
-async function defaultPaymentMethod(stripe, customerId) {
+export async function defaultPaymentMethod(stripe, customerId) {
   const customer = await stripe.customers.retrieve(customerId);
   const pm = customer.invoice_settings?.default_payment_method;
   if (pm) return typeof pm === 'string' ? pm : pm.id;

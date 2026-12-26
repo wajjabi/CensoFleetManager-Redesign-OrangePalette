@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {AnimatePresence, motion} from 'motion/react';
 import {
-  ArrowRight, Banknote, BellPlus, CalendarCheck, CalendarClock, Car, Check, ChevronDown, ChevronRight, FolderOpen, PoundSterling, CircleDot, CircleParking, ClipboardCheck, FileImage,
+  ArrowRight, Banknote, Bell, BellPlus, CalendarCheck, CalendarClock, Car, Check, ChevronDown, ChevronRight, FolderOpen, PoundSterling, CircleDot, CircleParking, ClipboardCheck, FileImage,
   FileText, FileUp, Gauge, Landmark, LifeBuoy, Plus, ScanLine, ShieldCheck, Wrench,
 } from 'lucide-react';
 import {Band, Disclosure, IconTile, Plate, Row} from '@/components/parts';
@@ -11,6 +11,7 @@ import {bookingTitle, openBookings, statusLabel} from '@/lib/bookings';
 import {daysUntil, displayDate, formatMoney, formatReg} from '@/lib/store';
 import {groupTone, pillFor} from '@/lib/theme';
 import {setupSteps} from '@/setup';
+import {attentionCount} from '@/inbox';
 import {cn} from '@/lib/utils';
 
 const greeting = () => {
@@ -242,8 +243,9 @@ export function Dashboard({account, openItem, openCar, openSetup, newItem, openD
 
   return (
     <>
-      <Band tone="orange" className="pb-4">
-        <h1 className="f-h1 mt-1 text-[1.5rem] leading-[1.2]">
+      <Band tone="orange" className="relative pb-4">
+        <NotificationBell count={attentionCount(account)} onClick={() => go('inbox')} />
+        <h1 className="f-h1 mt-1 pr-14 text-[1.5rem] leading-[1.2]">
           {greeting()},{account.name && <> <span className="f-hl px-1.5 py-0 shadow-hard-3">{account.name}.</span></>}
         </h1>
         <p className="mt-2 text-[15px] leading-snug font-semibold">Everything your car needs, and when. We’ll remind you before anything is due.</p>
@@ -351,6 +353,16 @@ export function Dashboard({account, openItem, openCar, openSetup, newItem, openD
         </Disclosure>
       </div>
     </>
+  );
+}
+
+function NotificationBell({count, onClick}) {
+  return (
+    <button type="button" onClick={onClick} aria-label={count ? `Notifications, ${count} need attention` : 'Notifications'}
+      className="f-btn f-btn-secondary f-btn-icon absolute top-3 right-3">
+      <Bell aria-hidden="true" />
+      {count > 0 && <span className="absolute -top-1.5 -right-1.5 grid min-w-6 place-items-center rounded-full border-[2.5px] border-ink bg-red px-1 text-[12px] font-bold text-white">{count > 9 ? '9+' : count}</span>}
+    </button>
   );
 }
 

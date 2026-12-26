@@ -1,16 +1,27 @@
 import {useRef, useState} from 'react';
 import {AnimatePresence, motion} from 'motion/react';
-import {CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, CreditCard, Trash2, X} from 'lucide-react';
+import {CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, CreditCard, ExternalLink, FileImage, Trash2, X} from 'lucide-react';
 import {Plate} from '@/components/parts';
 import {PrimaryButton, ease, easeBack} from '@/flow';
 import {toneOfGroup} from '@/lib/theme';
 import {categories, categoryOf, groups, itemTitle} from '@/lib/categories';
 import {exportIcs} from '@/lib/ics';
 import {paidOn} from '@/lib/payments';
+import {payLinksFor} from '@/lib/paylinks';
 import {addMonths, dateIn, displayDate, formatMoney, relativeDays} from '@/lib/store';
 import {cn} from '@/lib/utils';
 
 const nextActions = ['Review notice', 'Pay', 'Challenge', 'Respond to notice', 'Pay fixed penalty', 'Other'];
+// Where a ticket is up to. Paid and cancelled close it.
+export const noticeStatuses = [
+  {id: 'open', label: 'Open'},
+  {id: 'challenging', label: 'Challenging'},
+  {id: 'waiting', label: 'Waiting for reply'},
+  {id: 'appeal', label: 'At appeal'},
+  {id: 'paid', label: 'Paid', closes: true},
+  {id: 'cancelled', label: 'Cancelled by issuer', closes: true},
+];
+export const closesNotice = status => Boolean(noticeStatuses.find(option => option.id === status)?.closes);
 const longDate = date => date
   ? new Intl.DateTimeFormat('en-GB', {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}).format(new Date(date + 'T12:00'))
   : '';
@@ -129,7 +140,7 @@ function ScanNote({scan}) {
   );
 }
 
-export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete, onPay, onBook}) {
+export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDelete, onPay, onBook, onOpenDoc}) {
   const existing = item.index !== undefined;
   const [categoryId, setCategoryId] = useState(item.category);
   const [car, setCar] = useState(Number(item.car) || 0);
@@ -139,6 +150,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
   const [detail, setDetail] = useState(item.detail || '');
   const [title, setTitle] = useState(item.title || '');
   const [nextAction, setNextAction] = useState(item.nextAction || '');
+  const [status, setStatus] = useState(item.status || 'open');
   const [sheet, setSheet] = useState(false);
   const [error, setError] = useState('');
   const dateRef = useRef(null);
@@ -156,7 +168,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
   function save() {
     if (!due) return setError('Choose a date.');
     if (category.custom && !title.trim()) return setError('Give it a name.');
-    onSave({category: categoryId, car, due, repeat: notice ? 0 : repeat, amount, detail, title: title.trim(), nextAction: notice ? nextAction : ''});
+    onSave({category: categoryId, car, due, repeat: notice ? 0 : repeat, amount, detail, title: title.trim(), nextAction: notice ? nextAction : '', ...(notice && {status})});
   }
   const openPicker = () => { try { dateRef.current.showPicker(); } catch { dateRef.current.focus(); } };
 
@@ -169,6 +181,7 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
   const nextDue = repeat > 0 && item.due ? addMonths(item.due, repeat) : '';
   const canPay = onPay && existing && !item.done && category.group === 'fines';
   const canBook = onBook && category.bookable && !item.done;
+  const links = item.done ? [] : payLinksFor({...item, category: categoryId});
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-cream">
@@ -312,6 +325,43 @@ export function ItemEditor({account, item, photo, onBack, onSave, onDone, onDele
                   return <Chip key={option} selected={nextAction === value} onClick={() => setNextAction(value)}>{option}</Chip>;
                 })}
               </div>
+            </section>
+          )}
+
+          {/* Where a ticket is up to */}
+          {notice && existing && (
+            <section className="mt-6">
+              <Label>Status</Label>
+              <div className="flex flex-wrap gap-2.5">
+                {noticeStatuses.map(option => <Chip key={option.id} selected={status === option.id} onClick={() => setStatus(option.id)}>{option.label}</Chip>)}
+              </div>
+              {closesNotice(status) && !item.done && <p className="mt-3 text-[14px] font-semibold">Saving closes this ticket.</p>}
+            </section>
+          )}
+
+          {/* Official places to pay or check */}
+          {links.length > 0 && (
+            <section className="mt-6">
+              <Label>{category.group === 'fines' ? 'Pay or challenge it yourself' : 'Official site'}</Label>
+              <Card className="overflow-hidden [&>*+*]:border-t-[2.5px] [&>*+*]:border-ink">
+                {links.map(link => (
+                  <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" className="f-row f-row-btn">
+                    <span className="f-tile-ic is-sm bg-blue"><ExternalLink aria-hidden="true" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="f-row-title">{link.label}</span>
+                      {link.note && <span className="f-row-meta">{link.note}</span>}
+                    </span>
+                  </a>
+                ))}
+              </Card>
+            </section>
+          )}
+
+          {item.docId && onOpenDoc && (
+            <section className="mt-6">
+              <Card className="overflow-hidden">
+                <ActionRow icon={FileImage} tile="bg-blue" onClick={() => onOpenDoc(car, item.docId)}>Photo of the notice</ActionRow>
+              </Card>
             </section>
           )}
 

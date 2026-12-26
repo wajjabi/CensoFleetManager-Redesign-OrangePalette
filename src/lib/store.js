@@ -7,6 +7,8 @@ export const normalisePhone = value => value.replace(/[\s().-]/g, '').replace(/^
 export const isUkMobile = value => /^07\d{9}$/.test(normalisePhone(value));
 
 export const formatReg = reg => /^[A-Z]{2}\d{2}[A-Z]{3}$/.test(reg) ? `${reg.slice(0, 4)} ${reg.slice(4)}` : reg;
+export const normaliseEmail = value => value.trim().toLowerCase();
+export const isEmail = value => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normaliseEmail(value)) && value.trim().length <= 254;
 export const formatPhone = phone => phone.length === 11 ? `${phone.slice(0, 5)} ${phone.slice(5)}` : phone;
 
 export const dateIn = days => {

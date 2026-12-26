@@ -14,6 +14,7 @@ export const BookingSchema = z.object({
   mode: text(40).optional().default(''),
   address: text(300).optional().default(''),
   notes: text(2000).optional().default(''),
+  garageId: text(64).nullable().optional(),
 });
 
 export const AdminBookingPatch = z.object({
@@ -21,6 +22,8 @@ export const AdminBookingPatch = z.object({
   slot: text(100).nullable().optional(),
   garage: text(200).nullable().optional(),
   price: z.number().finite().min(0).max(100000).nullable().optional(),
+  reference: text(60).nullable().optional(),
+  garageId: text(64).nullable().optional(),
 }).refine(v => Object.keys(v).length > 0, 'Nothing to update');
 
 export const bookingJson = row => ({
@@ -36,9 +39,12 @@ export const bookingJson = row => ({
   slot: row.slot,
   garage: row.garage,
   price: toPounds(row.price_pence),
+  reference: row.reference || null,
+  garageId: row.garage_id || null,
   createdAt: new Date(row.created_at).toISOString(),
   updatedAt: new Date(row.updated_at).toISOString(),
   ...(row.phone ? {phone: row.phone} : {}),
+  ...(row.email ? {email: row.email} : {}),
 });
 
 export function bookingRoutes({db}) {
@@ -54,10 +60,13 @@ export function bookingRoutes({db}) {
       if (existing?.user_id === user.id) return c.json({ok: true, booking: bookingJson(existing)});
       if (existing) id = newId();
     }
+    // A garage the customer picked from the list; the desk still confirms it.
+    const {rows: [garage]} = b.garageId ? await db.query('SELECT name FROM garages WHERE id = $1 AND active = true', [b.garageId]) : {rows: []};
+    if (b.garageId && !garage) b.garageId = null;
     const {rows: [row]} = await db.query(
-      `INSERT INTO bookings (id, user_id, car, types, dates, first_choice, mode, address, notes, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'requested') RETURNING *`,
-      [id, user.id, b.car, JSON.stringify(b.types), JSON.stringify(b.dates), b.first, b.mode, b.address, b.notes],
+      `INSERT INTO bookings (id, user_id, car, types, dates, first_choice, mode, address, notes, status, garage_id, garage)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'requested', $10, $11) RETURNING *`,
+      [id, user.id, b.car, JSON.stringify(b.types), JSON.stringify(b.dates), b.first, b.mode, b.address, b.notes, b.garageId || null, garage?.name || null],
     );
     return c.json({ok: true, booking: bookingJson(row)}, 201);
   });
@@ -88,8 +97,33 @@ export async function patchBooking(db, id, patch) {
   if (patch.slot !== undefined) add('slot', patch.slot);
   if (patch.garage !== undefined) add('garage', patch.garage);
   if (patch.price !== undefined) add('price_pence', patch.price === null ? null : toPence(patch.price));
+  if (patch.reference !== undefined) add('reference', patch.reference);
+  if (patch.garageId !== undefined) add('garage_id', patch.garageId);
   values.push(id);
   const {rows: [row]} = await db.query(`UPDATE bookings SET ${sets.join(', ')}, updated_at = now() WHERE id = $${values.length} RETURNING *`, values);
   if (!row) throw new HttpError(404, 'not_found');
   return row;
+}
+
+const slotText = slot => {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?$/.exec(slot || '');
+  if (!m) return slot || '';
+  const day = new Intl.DateTimeFormat('en-GB', {weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC'}).format(new Date(`${m[1]}T12:00:00Z`));
+  return m[2] ? `${day} at ${m[2]}` : day;
+};
+const money = pence => new Intl.NumberFormat('en-GB', {style: 'currency', currency: 'GBP'}).format(pence / 100);
+
+// What to tell the customer when the desk moves a booking on. null = nothing worth a message.
+export function bookingUpdateMessage(row) {
+  const what = (row.types || []).join(' & ') || 'Booking';
+  const car = row.car ? ` for ${row.car}` : '';
+  const details = [row.slot && slotText(row.slot), row.garage, row.price_pence !== null && row.price_pence !== undefined && money(row.price_pence)].filter(Boolean).join(' · ');
+  switch (row.status) {
+    case 'quoted': return {subject: `${what}${car}: your quote is ready`, text: `Your ${what.toLowerCase()}${car} has a quote${details ? `: ${details}` : ''}. Open the app to see it.`};
+    case 'confirmed': return {subject: `${what}${car} is confirmed`, text: `Your ${what.toLowerCase()}${car} is confirmed${details ? `: ${details}` : ''}.${row.reference ? ` Reference ${row.reference}.` : ''}`};
+    case 'in_progress': return {subject: `${what}${car} is under way`, text: `Work on your ${what.toLowerCase()}${car} has started.`};
+    case 'completed': return {subject: `${what}${car} is done`, text: `Your ${what.toLowerCase()}${car} is complete.${details ? ` ${details}.` : ''}`};
+    case 'cancelled': return {subject: `${what}${car} was cancelled`, text: `Your ${what.toLowerCase()}${car} has been cancelled. Get in touch if that's a surprise.`};
+    default: return null;
+  }
 }

@@ -8,6 +8,14 @@ import {STRIPE_KEY, createSetupIntent} from '@/lib/payments';
 
 let stripePromise;
 const getStripe = () => (stripePromise ||= loadStripe(STRIPE_KEY));
+// Confirms a subscription's first payment when the bank asks for 3-D Secure. Resolves an error message or ''.
+export async function confirmPayment(clientSecret) {
+  const stripe = await getStripe();
+  if (!stripe) return 'Card payments aren’t set up.';
+  const {error} = await stripe.confirmCardPayment(clientSecret);
+  return error ? error.message || 'Your bank didn’t confirm the payment.' : '';
+}
+
 const brandName = brand => ({visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', discover: 'Discover'}[brand] || 'Card');
 
 function Form({customer, onSaved}) {

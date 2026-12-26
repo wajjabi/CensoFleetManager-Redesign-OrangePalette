@@ -1,6 +1,6 @@
 # Fleet API server
 
-Backend for the Censo Fleet Management app: phone OTP login, account sync, card payments, garage bookings and reminder notifications.
+Backend for the Censo Fleet Management app: email or phone one-time-code login, account sync, card payments, garage bookings and reminder notifications.
 
 Node 22, ESM, [Hono](https://hono.dev), Postgres (`pg`), Stripe, Twilio, Resend, zod.
 
@@ -16,7 +16,7 @@ curl localhost:3000/health
 
 - **No `DATABASE_URL`**: the server uses an in-memory pg-mem database (wiped on restart). Set `DATABASE_URL` to use real Postgres, e.g. `docker run -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=fleet postgres:16`.
 - **No third-party keys**: the server still boots. Routes that need Twilio, Stripe or Resend answer `503 {ok:false, error:"service_unavailable", service}` and log a warning. `/health` shows which services are configured.
-- **`DEV_OTP=123456`**: `/auth/send-code` succeeds without sending anything, and `/auth/verify` accepts that code. Ignored when `NODE_ENV=production`.
+- **`DEV_OTP=123456`**: `/auth/send-code` and `/auth/email/send-code` succeed without sending anything (when Twilio/Resend aren't configured), and both verify routes accept that code. Ignored when `NODE_ENV=production`.
 - **`REVIEW_PHONE` + `REVIEW_CODE`**: see [App Store review](#app-store-review).
 - `.env` is not loaded automatically. Use `node --env-file=.env src/index.js` or export the variables.
 
@@ -39,6 +39,11 @@ Errors look like `{ok:false, error, message?, issues?}`. Validation failures are
 | GET | `/health` | none | `{ok, db, services}` |
 | GET | `/privacy` | none | HTML privacy policy |
 | GET | `/support` | none | HTML support page |
+| GET | `/terms` | none | HTML terms of service (draft, needs legal review) |
+| GET | `/catalogue` | none | → `{ok, tiers, sizes, perks, prices, onSale, freeDuringBeta}` |
+| GET | `/staff` | none (asks for `ADMIN_TOKEN`) | Staff console: payments, bookings, perks, garages, bugs, customers |
+| POST | `/auth/email/send-code` | none, rate-limited | `{email}` → `{ok}`; emails a 6-digit code (Resend) valid for 10 minutes |
+| POST | `/auth/email/verify` | none, rate-limited | `{email, code}` → `{ok, token}`; 5 wrong tries void the code |
 | POST | `/auth/send-code` | none, rate-limited | `{phone}` → `{ok}` |
 | POST | `/auth/verify` | none, rate-limited | `{phone, code}` → `{ok, token}` |
 | GET | `/sync` | user | → `{ok, data, updatedAt}` (`data` is `null` before the first sync) |
@@ -48,17 +53,38 @@ Errors look like `{ok:false, error, message?, issues?}`. Validation failures are
 | GET | `/payments` | user | → `{ok, payments[]}` |
 | POST | `/bookings` | user | `{id?, car, types[], dates[], first, mode, address, notes}` → `201 {ok, booking}` |
 | GET | `/bookings` | user | → `{ok, bookings[]}` |
-| PUT | `/notify/preferences` | user | `{push, sms, email, call, lead, emailAddress?}` → `{ok, preferences}` |
+| PUT | `/notify/preferences` | user | `{push, sms, email, call, whatsapp, lead, emailAddress?, phone?}` → `{ok, preferences}` |
 | GET | `/notify/preferences` | user | → `{ok, preferences}` |
+| POST | `/notify/devices` | user | `{token, platform: ios\|android\|web}` → `{ok}`; registers a phone for push |
+| DELETE | `/notify/devices/:token` | user | → `{ok}` |
+| GET | `/notify/inbox` | user | → `{ok, messages[]}`: every reminder and update sent, newest first, with the channels used |
+| GET | `/plans` | user | → `{ok, plan}` (`tier`, `size`, `status`, `renewsAt`) |
+| POST | `/plans` | user | `{tier, size}` → `{ok, plan}` or `{ok, plan, requiresAction, clientSecret}`; free while `PLANS_FREE_BETA` |
+| POST | `/plans/cancel` | user | → `{ok, plan, endsAt?}` |
+| GET | `/perks` | user | → `{ok, requests[], usage}` |
+| POST | `/perks` | user | `{type: callout\|insurance\|consult\|pickup, car?, details}` → `201 {ok, request}`; `403 plan_required`, `409 perk_used` |
+| POST | `/perks/:id/cancel` | user | → `{ok, request}` while still `requested` |
+| GET | `/garages` | user | `?service=MOT&postcode=NW1 7AB` → `{ok, garages[]}`, nearest district first |
+| GET | `/documents` | user | → `{ok, documents[], usedBytes, maxBytes}` |
+| PUT | `/documents/:id` | user | raw image or PDF body → `{ok, document}` |
+| GET / DELETE | `/documents/:id` | user | the file / `{ok}` |
+| POST | `/feedback` | user | `{kind: bug\|idea\|praise\|other, message, screen?, device?, appVersion?}` → `201 {ok, feedback}` |
+| POST | `/assistant/chat` | user, daily limit | `{messages: [{role, content}], today?}` → `{ok, reply, proposals[]}`; `503` without `ANTHROPIC_API_KEY` |
+| POST | `/assistant/notice` | user, daily limit | `{text, today?}` → `{ok, notice}` (fields read from scanned ticket text) |
 | GET | `/vehicles/:reg` | user, rate-limited | → `{ok, vehicle}` (make, model, colour, year, tax status and due date, MOT status and expiry, recall, latest mileage, last 5 MOT tests); `404 vehicle_not_found`; `503` when neither DVLA nor DVSA is configured |
 | DELETE | `/account` | user | → `{ok}`; deletes the account (see below) |
 | GET | `/admin/payments` | admin | `?status=succeeded&unfulfilled=true` → `{ok, payments[]}` (includes `phone`, absent once the user deleted their account) |
 | POST | `/admin/payments/:id/fulfilled` | admin | `{note?}` → `{ok, payment}`; `409` unless the payment succeeded |
 | GET | `/admin/bookings` | admin | `?status=` → `{ok, bookings[]}` |
-| PATCH | `/admin/bookings/:id` | admin | `{status?, slot?, garage?, price?}` → `{ok, booking}` |
-| POST | `/webhooks/stripe` | Stripe signature | Stripe event → `{received:true}` |
+| PATCH | `/admin/bookings/:id` | admin | `{status?, slot?, garage?, garageId?, price?, reference?}` → `{ok, booking}`; the customer is told once per status |
+| GET | `/admin/summary`, `/admin/users` | admin | dashboard counts / customers with plan and car count |
+| GET / PATCH | `/admin/perks`, `/admin/perks/:id` | admin | perk requests; `{status, staffNote}` tells the customer |
+| GET / POST / PATCH / DELETE | `/admin/garages[/:id]` | admin | garage partners |
+| GET / PATCH | `/admin/feedback[/:id]` | admin | bug tracker: `{status, severity, staffNote}` |
+| POST | `/webhooks/stripe` | Stripe signature | Stripe event → `{received:true}` (payments and `customer.subscription.*`) |
+| POST | `/webhooks/whatsapp` | Twilio signature | incoming WhatsApp → TwiML reply (what's due, or the assistant) |
 
-**Auth.** Users send `Authorization: Bearer <token>` with the JWT from `/auth/verify`. Admin routes take `Authorization: Bearer $ADMIN_TOKEN`. Phones must be UK mobiles; `+44…` is normalised to `07…`.
+**Auth.** People sign in with an email code (default in the app) or an SMS code (`VITE_LOGIN=phone`). Email codes are generated by the server and only an HMAC of each is stored (`login_codes`). A user has an email, a phone, or both. Users send `Authorization: Bearer <token>` with the JWT from `/auth/verify`. Admin routes take `Authorization: Bearer $ADMIN_TOKEN`. Phones must be UK mobiles; `+44…` is normalised to `07…`.
 
 **Sync.** Last write wins on `updatedAt` (ISO string or epoch ms). If you omit it, the server uses the current time. The blob is stored as-is: `name`, `cars`, `reminders`, `documents` (metadata only), `bookings`, `notify`, and any extra keys.
 
@@ -70,7 +96,11 @@ Errors look like `{ok:false, error, message?, issues?}`. Validation failures are
 
 **Account deletion.** `DELETE /account` deletes the user row, synced data, bookings, notification preferences and notification log in one transaction. Payment rows are kept for accounting but anonymised: `user_id` is set to `NULL` and `user_deleted_at` is stamped; amounts, Stripe ids and dates stay. If Stripe is configured and the user has a Stripe Customer, the customer is deleted (best effort: a failure is logged and doesn't block). The user's existing token stops working because the user no longer exists (`401`). Signing in again with the same number creates a new, empty account.
 
-**Reminder scheduler.** Runs every hour (first run 30 s after boot), only between `NOTIFY_HOURS` London time. For each synced account it looks at `reminders[]` items that are not `done`, have a `due` date (`YYYY-MM-DD`), and fall within the lead time. The lead time is the reminder's own `lead`, otherwise the user's preference, otherwise `DEFAULT_LEAD_DAYS`. Each enabled channel gets one message: SMS (Twilio), email (Resend, to `emailAddress`), or a phone call (Twilio Voice `<Say>`). Sends are deduplicated per reminder + due date + channel in `notifications_sent`; a failed send is released and retried on the next run. Preferences come from `/notify/preferences`, or from the synced `notify` object if the user never called that endpoint. Push is stored but not sent yet.
+**Reminder scheduler.** Runs every hour (first run 30 s after boot), only between `NOTIFY_HOURS` London time. For each synced account it looks at `reminders[]` items that are not `done`, have a `due` date (`YYYY-MM-DD`), and fall within the lead time. The lead time is the reminder's own `lead`, otherwise the user's preference, otherwise `DEFAULT_LEAD_DAYS`. Each enabled channel gets one message: SMS (Twilio), email (Resend, to `emailAddress`), or a phone call (Twilio Voice `<Say>`). Sends are deduplicated per reminder + due date + channel in `notifications_sent`; a failed send is released and retried on the next run. Preferences come from `/notify/preferences`, or from the synced `notify` object if the user never called that endpoint. Push goes to every registered device (FCM for Android, APNs for iOS when `APNS_*` is set, otherwise FCM); dead tokens are removed. WhatsApp goes to the account phone, or the contact phone in preferences. Every reminder also lands in the in-app inbox.
+
+**Plans and perks.** Tiers are Basic, Plus and Premium; sizes are Single (1 car), Multi-car (5 cars) and Family (5 cars, 5 people; sharing is not built yet). Rules live in `src/lib/plans.js` and are copied in the app's `src/lib/plans.js`. While `PLANS_FREE_BETA` is on, switching plan costs nothing. Otherwise a plan is sold only when its `STRIPE_PRICE_*` is set; the subscription uses the customer's saved card and Stripe's `customer.subscription.*` webhooks keep the plan in step. Perk requests go to the staff console, which notifies the customer when they're booked in or done.
+
+**Assistant.** With `ANTHROPIC_API_KEY` set, `/assistant/chat` answers questions about the user's synced cars with Claude (`ASSISTANT_MODEL`, default `claude-opus-5-5`, with server-side refusal fallback). It can only propose actions (add a reminder, mark one done, request a booking or a perk); the app shows them with an Approve button, and nothing changes without it. `/assistant/notice` reads the text of a scanned ticket, never the photo. WhatsApp messages use the same assistant when it's on, otherwise they get a summary of what's due. Each user gets `ASSISTANT_MESSAGES_PER_DAY` questions.
 
 ## Deploy on Railway
 
@@ -93,7 +123,7 @@ Without Docker, Nixpacks also works: it detects `package.json` and runs `npm sta
 
 ## App Store review
 
-**Review login.** Set `REVIEW_PHONE` (a UK mobile; `+44…` is normalised to `07…`) and `REVIEW_CODE` (6 digits) on the server. When both are valid:
+**Review login.** Set `REVIEW_EMAIL` (for email sign-in, the app's default) and/or `REVIEW_PHONE` (a UK mobile; `+44…` is normalised to `07…`), plus `REVIEW_CODE` (6 digits), on the server. The email version behaves exactly like the phone one described below. When both are valid:
 
 - `POST /auth/send-code` for that number answers `{ok:true}` without calling Twilio.
 - `POST /auth/verify` for that number accepts only `REVIEW_CODE` (not `DEV_OTP` or a Twilio code). The code doesn't work for any other number.

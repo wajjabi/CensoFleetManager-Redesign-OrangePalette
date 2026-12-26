@@ -2,6 +2,11 @@
 import {API, setToken} from '@/lib/api';
 
 export const PROTOTYPE_CODE = '123456';
+// How people sign in: 'email' (default, codes sent free with Resend) or 'phone' (SMS codes with Twilio).
+export const LOGIN = import.meta.env.VITE_LOGIN === 'phone' ? 'phone' : 'email';
+const routes = LOGIN === 'phone'
+  ? {send: '/auth/send-code', verify: '/auth/verify', field: 'phone'}
+  : {send: '/auth/email/send-code', verify: '/auth/email/verify', field: 'email'};
 export const prototypeAuth = !API;
 
 async function post(path, body) {
@@ -25,11 +30,11 @@ function messageFor(response, data, fallback) {
 }
 
 // Resolves when a code has been sent. Throws with a user-facing message on failure.
-export async function sendCode(phone) {
+export async function sendCode(id) {
   if (!API) return {ok: true};
   let reply;
   try {
-    reply = await post('/auth/send-code', {phone});
+    reply = await post(routes.send, {[routes.field]: id});
   } catch {
     throw new Error(OFFLINE);
   }
@@ -39,14 +44,14 @@ export async function sendCode(phone) {
 }
 
 // Resolves to {ok: true, token} or {ok: false, error}.
-export async function verifyCode(phone, code) {
+export async function verifyCode(id, code) {
   if (!API) {
     await new Promise(resolve => setTimeout(resolve, 350));
     return code === PROTOTYPE_CODE ? {ok: true, token: null} : {ok: false, error: 'That code isn’t right. Try again.'};
   }
   let reply;
   try {
-    reply = await post('/auth/verify', {phone, code});
+    reply = await post(routes.verify, {[routes.field]: id, code});
   } catch {
     return {ok: false, error: OFFLINE};
   }

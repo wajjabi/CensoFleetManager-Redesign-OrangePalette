@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {AnimatePresence, MotionConfig, motion} from 'motion/react';
-import {Check, CircleUserRound, House, ImageUp, Plus, ScanLine} from 'lucide-react';
+import {Bot, Check, CircleUserRound, House, ImageUp, Plus, ScanLine} from 'lucide-react';
 import {PageHeader} from '@/components/parts';
 import {CarPage, Documents, blankItem, today} from '@/car';
 import {ItemEditor} from '@/editor';
@@ -12,21 +12,36 @@ import {Checkout} from '@/payments';
 import {BookingDetail, BookingRequest, BookingsSection, useBookingSync} from '@/booking';
 import {sendBooking, sendCancel} from '@/lib/bookings';
 import {estimateTyreChange} from '@/lib/tyres';
-import {StepFlow, Welcome, easeBack, nameStep, phoneInput, regInput} from '@/flow';
-import {prototypeAuth, sendCode, verifyCode} from '@/lib/auth';
+import {StepFlow, Welcome, easeBack, emailInput, nameStep, phoneInput, regInput} from '@/flow';
+import {LOGIN, prototypeAuth, sendCode, verifyCode} from '@/lib/auth';
 import {api, getToken, hasApi, setToken} from '@/lib/api';
 import {pullAccount, pushAccount} from '@/lib/sync';
 import {describeVehicle, fromLookup, lookupVehicle} from '@/lib/vehicles';
 import {lapseDiscounts, parseNotice} from '@/lib/notice';
 import {categoryOf, isNotice} from '@/lib/categories';
-import {deleteFile, saveFile} from '@/lib/files';
+import {backupFile, deleteFile, removeBackup, saveFile} from '@/lib/files';
+import {Assistant} from '@/assistant';
+import {Inbox} from '@/inbox';
+import {Feedback} from '@/feedback';
+import {PerkRequest, PlanPage, usePlanSync} from '@/plan';
+import {closesNotice} from '@/editor';
+import {carLimit, planOf, sizeOf} from '@/lib/plans';
+import {readNoticeText} from '@/lib/assistant';
+import {registerPush, unregisterPush} from '@/lib/push';
+import {notifyOf} from '@/lib/notify';
 import {
-  addMonths, dateIn, displayDate, formatMoney, formatReg, isUkMobile, normalisePhone, normaliseReg, readStore, relativeDays,
+  addMonths, dateIn, displayDate, formatMoney, formatReg, isEmail, isUkMobile, normaliseEmail, normalisePhone, normaliseReg, readStore, relativeDays,
   uid, writeStore,
 } from '@/lib/store';
 
 const newNotice = {category: 'Parking notice', car: 0, detail: '', due: '', nextAction: 'Pay'};
 const validReg = value => /^[A-Z0-9]{2,8}$/.test(normaliseReg(value));
+// Sign-in is by email by default; VITE_LOGIN=phone switches to SMS codes.
+const byEmail = LOGIN === 'email';
+const loginId = value => (byEmail ? normaliseEmail(value) : normalisePhone(value));
+const login = byEmail
+  ? {valid: isEmail, invalid: 'Enter an email address, like you@example.com.', thing: 'email address', input: emailInput, ask: 'What’s your email?', hint: 'We’ll email you a 6-digit code to sign in. No password needed.', codeHint: 'We’ve emailed you a 6-digit code. Check your spam folder if it isn’t there.'}
+  : {valid: isUkMobile, invalid: 'Enter a UK mobile number, like 07700 900123.', thing: 'number', input: phoneInput, ask: 'What’s your mobile number?', hint: undefined, codeHint: 'We’ve texted you a 6-digit code.'};
 
 export function App() {
   const [store, setStore] = useState(readStore);
@@ -41,6 +56,8 @@ export function App() {
   const [photo, setPhoto] = useState('');
   const [toast, setToast] = useState('');
   const [booking, setBooking] = useState(null);
+  const [perkType, setPerkType] = useState(null);
+  const photoBlob = useRef(null);
 
   useEffect(() => {
     if (photo) return () => URL.revokeObjectURL(photo);
@@ -82,6 +99,11 @@ export function App() {
   }
 
   useBookingSync(account, save);
+  usePlanSync(account, save);
+  // Register this phone for server push once signed in with push switched on.
+  useEffect(() => {
+    if (account && notifyOf(account).push) registerPush();
+  }, [store.current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A scanned ticket whose early-payment date has passed now needs the full amount by the final deadline.
   useEffect(() => {
@@ -96,10 +118,10 @@ export function App() {
   }, [account]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Accounts
-  const accountExists = phone => Boolean(store.accounts[normalisePhone(phone)]);
-  const sendTo = async phone => {
+  const accountExists = value => Boolean(store.accounts[loginId(value)]);
+  const sendTo = async value => {
     try {
-      await sendCode(normalisePhone(phone));
+      await sendCode(loginId(value));
       return '';
     } catch (problem) {
       return problem.message;
@@ -109,9 +131,10 @@ export function App() {
     key: 'code',
     kind: 'code',
     question: 'Enter the code',
-    validate: async (value, {phone}) => {
+    hint: login.codeHint,
+    validate: async (value, {login: id}) => {
       if (value.length !== 6) return 'Enter the 6-digit code.';
-      const result = await verifyCode(normalisePhone(phone), value);
+      const result = await verifyCode(loginId(id), value);
       if (!result.ok) return result.error;
       if (!hasApi) return '';
       // Signed in: fetch any account already saved on the server.
@@ -122,7 +145,7 @@ export function App() {
       }
       return '';
     },
-    resend: ({phone}) => sendCode(normalisePhone(phone)),
+    resend: ({login: id}) => sendCode(loginId(id)),
     footnote: prototypeAuth ? 'Prototype · use code 123456' : undefined,
   };
   const signupCode = {
@@ -130,7 +153,7 @@ export function App() {
     validate: async (value, values) => {
       const problem = await codeStep.validate(value, values);
       if (problem) return problem;
-      return remote.current ? 'There’s already an account with this number. Go back and log in.' : '';
+      return remote.current ? `There’s already an account with this ${login.thing}. Go back and log in.` : '';
     },
   };
   const loginCode = {
@@ -138,17 +161,18 @@ export function App() {
     validate: async (value, values) => {
       const problem = await codeStep.validate(value, values);
       if (problem) return problem;
-      return remote.current || accountExists(values.phone) ? '' : 'No account uses this number. Go back and create one.';
+      return remote.current || accountExists(values.login) ? '' : `No account uses this ${login.thing}. Go back and create one.`;
     },
   };
   const signupSteps = [
     nameStep,
     {
-      key: 'phone',
-      question: 'What’s your mobile number?',
-      validate: value => !isUkMobile(value) ? 'Enter a UK mobile number, like 07700 900123.'
-        : accountExists(value) ? 'There’s already an account with this number. Go back and log in.' : sendTo(value),
-      input: phoneInput,
+      key: 'login',
+      question: login.ask,
+      hint: login.hint,
+      validate: value => !login.valid(value) ? login.invalid
+        : accountExists(value) ? `There’s already an account with this ${login.thing}. Go back and log in.` : sendTo(value),
+      input: login.input,
     },
     signupCode,
     {
@@ -158,14 +182,28 @@ export function App() {
       validate: value => validReg(value) ? checkReg(value) : 'Enter a registration, like AB12 CDE.',
       input: regInput,
     },
+    byEmail ? {
+      key: 'contact',
+      question: 'And your mobile number?',
+      hint: 'For text and WhatsApp reminders. Leave it blank to skip.',
+      validate: value => !value.trim() || isUkMobile(value) ? '' : 'Enter a UK mobile number, like 07700 900123, or leave it blank.',
+      input: {...phoneInput, placeholder: '07700 900123 (optional)'},
+    } : {
+      key: 'contact',
+      question: 'And your email?',
+      hint: 'For email reminders and booking confirmations. Leave it blank to skip.',
+      validate: value => !value.trim() || isEmail(value) ? '' : 'Enter an email address, or leave it blank.',
+      input: {...emailInput, placeholder: 'you@example.com (optional)'},
+    },
   ];
   const loginSteps = [
     {
-      key: 'phone',
-      question: 'Welcome back. What’s your mobile number?',
-      validate: value => !isUkMobile(value) ? 'Enter a UK mobile number, like 07700 900123.'
-        : hasApi || accountExists(value) ? sendTo(value) : 'No account uses this number. Check it, or create an account.',
-      input: phoneInput,
+      key: 'login',
+      question: `Welcome back. ${login.ask}`,
+      hint: login.hint,
+      validate: value => !login.valid(value) ? login.invalid
+        : hasApi || accountExists(value) ? sendTo(value) : `No account uses this ${login.thing}. Check it, or create an account.`,
+      input: login.input,
     },
     loginCode,
   ];
@@ -199,17 +237,18 @@ export function App() {
     return {car, items, message};
   }
 
-  function signup({name, phone, reg}) {
-    const id = normalisePhone(phone);
+  function signup({name, login: value, reg, contact}) {
+    const id = loginId(value);
     const {car, items, message} = newCar(reg);
-    const created = {name: name.trim().split(/\s+/)[0], phone: id, cars: [car], reminders: items.reduce((list, item) => upsert(list, 0, item), [])};
+    const extra = contact?.trim() ? (byEmail ? {contactPhone: normalisePhone(contact)} : {email: normaliseEmail(contact)}) : {};
+    const created = {name: name.trim().split(/\s+/)[0], ...(byEmail ? {email: id} : {phone: id}), ...extra, cars: [car], reminders: items.reduce((list, item) => upsert(list, 0, item), [])};
     setCarIndex(0);
     setSetupOnly(null);
     commit({accounts: {...store.accounts, [id]: created}, current: id}, message, 'setup');
   }
-  function login({phone}) {
-    const id = normalisePhone(phone);
-    const saved = remote.current ? {...remote.current, phone: id} : store.accounts[id];
+  function logIn({login: value}) {
+    const id = loginId(value);
+    const saved = remote.current ? {...remote.current, ...(byEmail ? {email: id} : {phone: id})} : store.accounts[id];
     remote.current = null;
     commit({...store, accounts: {...store.accounts, [id]: saved}, current: id}, `Welcome back, ${saved.name}.`);
   }
@@ -230,13 +269,18 @@ export function App() {
     return true;
   }
   function logout() {
-    setToken(null);
+    unregisterPush().finally(() => setToken(null));
     commit({...store, current: null}, '', 'welcome');
   }
 
   // Vehicles and notices
   function addVehicle({reg}) {
     const carNo = account.cars.length;
+    if (carNo >= carLimit(account)) {
+      setToast(`Your ${sizeOf(planOf(account).size).label} plan covers ${carLimit(account)} car${carLimit(account) > 1 ? 's' : ''}. Switch to Multi-car or Family to add more.`);
+      go('plan');
+      return;
+    }
     const {car, items, message} = newCar(reg);
     setCarIndex(carNo);
     setSetupOnly(null);
@@ -297,6 +341,7 @@ export function App() {
       setToast('Couldn’t save the file. Storage may be full.');
       return null;
     }
+    if (account.backupDocs) backupFile(id, file);
     save(current => ({documents: [...(current.documents || []), {id, car, type, name: file.name || type, mime: file.type, size: file.size, added: today()}]}));
     return id;
   }
@@ -316,6 +361,7 @@ export function App() {
     setBack(page);
     go('review');
     setNotice({car: page === 'car' ? carIndex : 0, ...item, index});
+    photoBlob.current = image || null;
     if (image) setPhoto(URL.createObjectURL(image));
   }
   const openItem = item => openNotice(item, item.index);
@@ -330,21 +376,38 @@ export function App() {
     go('docs');
   }
   const after = () => (back === 'scan' ? 'dashboard' : back);
-  function saveNotice(values) {
+  async function saveNotice(values) {
     const entry = {...notice, ...values, lead: notice.lead || (isNotice(values) ? '1 day before' : '14 days before')};
+    // A ticket marked paid or cancelled by the issuer is closed.
+    if (isNotice(entry) && closesNotice(entry.status) && !entry.done) Object.assign(entry, {done: true, lastDone: today(), history: [...(entry.history || []), {date: today(), ...(entry.amount && {amount: Number(entry.amount)}), ...(entry.status === 'paid' && {paid: true})}]});
+    // Keep the photo of a scanned notice with the car's documents.
+    let documents = account.documents || [];
+    const image = photoBlob.current;
+    if (image && !entry.docId) {
+      const docId = uid();
+      try {
+        await saveFile(docId, image);
+        documents = [...documents, {id: docId, car: Number(entry.car) || 0, type: 'Ticket or notice', name: image.name || `Notice ${entry.detail || ''}`.trim(), mime: image.type, size: image.size, added: today()}];
+        entry.docId = docId;
+        if (account.backupDocs) backupFile(docId, image);
+      } catch { /* the reminder still saves without the photo */ }
+      photoBlob.current = null;
+    }
     delete entry.index;
     // Keep what the photo said about the deadlines; drop the reading notes.
     if (entry.scan) entry.scan = entry.scan.failed ? undefined : {issuer: entry.scan.issuer, discount: entry.scan.discount, full: entry.scan.full};
     if (!categoryOf(entry.category).custom) delete entry.title;
     const reminders = notice.index === undefined ? [...account.reminders, entry]
       : account.reminders.map((item, index) => index === notice.index ? entry : item);
-    updateAccount({reminders}, isNotice(entry) ? 'Notice saved. We’ll remind you before it’s due.' : 'Saved. We’ll remind you before it’s due.', after());
+    updateAccount({reminders, documents}, entry.done ? 'Ticket closed.' : isNotice(entry) ? 'Notice saved. We’ll remind you before it’s due.' : 'Saved. We’ll remind you before it’s due.', after());
   }
   function complete(index) {
     const item = account.reminders[index];
     const repeat = Number(item.repeat) || 0;
     const rolled = repeat > 0 && item.due;
-    const next = rolled ? {...item, lastDone: today(), due: addMonths(item.due, repeat)} : {...item, done: true, lastDone: today()};
+    const logged = {date: today(), ...(item.amount !== undefined && item.amount !== '' && {amount: Number(item.amount)})};
+    const history = [...(item.history || []), logged];
+    const next = rolled ? {...item, lastDone: today(), due: addMonths(item.due, repeat), history} : {...item, done: true, lastDone: today(), history};
     updateAccount(
       {reminders: account.reminders.map((entry, i) => i === index ? next : entry)},
       rolled ? `Done. Next one ${relativeDays(next.due).toLowerCase()}.` : 'Marked as handled.',
@@ -353,7 +416,7 @@ export function App() {
   }
   function payItem(index, {payment, amount, id}) {
     save(current => ({
-      reminders: current.reminders.map((entry, i) => i === index ? {...entry, id, amount: entry.amount || amount, done: true, lastDone: today(), payment} : entry),
+      reminders: current.reminders.map((entry, i) => i === index ? {...entry, id, amount: entry.amount || amount, done: true, lastDone: today(), payment, status: 'paid', history: [...(entry.history || []), {date: today(), amount: payment.total, paid: true}]} : entry),
     }));
   }
   function remove(index) {
@@ -367,11 +430,13 @@ export function App() {
       return false;
     }
     const doc = {id, car, type, name: file.name || type, mime: file.type, size: file.size, added: today()};
+    if (account.backupDocs) backupFile(id, file);
     updateAccount({documents: [...(account.documents || []), doc]}, `${type} saved.`, 'docs');
     return true;
   }
   function removeDocument(id) {
     deleteFile(id).catch(() => {});
+    removeBackup(id);
     updateAccount({documents: (account.documents || []).filter(doc => doc.id !== id)}, 'Document deleted.', 'docs');
   }
 
@@ -394,15 +459,65 @@ export function App() {
   }
   const viewing = booking?.id && account?.bookings?.find(item => item.id === booking.id);
 
+  // The assistant only proposes; these run when the person taps Approve. Return false if it can't be done.
+  function approve(proposal) {
+    const carNo = proposal.reg ? account.cars.findIndex(car => normaliseReg(car.reg) === normaliseReg(proposal.reg)) : 0;
+    if (proposal.type === 'add_reminder') {
+      if (carNo < 0) return false;
+      const entry = {category: proposal.category, car: carNo, due: proposal.due, repeat: categoryOf(proposal.category).repeat ?? 0, lead: isNotice(proposal) ? '1 day before' : '14 days before',
+        ...(proposal.amount !== null && {amount: proposal.amount}), ...(proposal.title && {title: proposal.title}), ...(proposal.note && {detail: proposal.note}), source: 'assistant'};
+      save(current => ({reminders: [...current.reminders, entry]}));
+      setToast('Reminder added.');
+      return true;
+    }
+    if (proposal.type === 'mark_done') {
+      const item = account.reminders[proposal.index];
+      if (!item || item.done) return false;
+      const repeat = Number(item.repeat) || 0;
+      const history = [...(item.history || []), {date: today(), ...(item.amount && {amount: Number(item.amount)})}];
+      const next = repeat > 0 && item.due ? {...item, lastDone: today(), due: addMonths(item.due, repeat), history} : {...item, done: true, lastDone: today(), history};
+      save(current => ({reminders: current.reminders.map((entry, i) => i === proposal.index ? next : entry)}));
+      setToast('Marked as done.');
+      return true;
+    }
+    if (proposal.type === 'request_booking') {
+      if (carNo < 0) return false;
+      openBooking({draft: {car: carNo, types: proposal.services}});
+      return true;
+    }
+    if (proposal.type === 'request_perk') {
+      setPerkType(proposal.perk);
+      go('perk');
+      return true;
+    }
+    return false;
+  }
+
+  // Scans: when the server's AI is on, the text read on the phone gets a second, smarter reading.
+  async function improveScan(text, scanned) {
+    const ai = await readNoticeText(text);
+    if (!ai) return scanned;
+    const carNo = ai.vehicle_reg ? account.cars.findIndex(car => car.reg === normaliseReg(ai.vehicle_reg)) : -1;
+    const due = ai.discount_due && ai.discount_due >= dateIn(0) ? ai.discount_due : ai.full_due || scanned.due;
+    const amount = due === ai.discount_due ? ai.discount_amount : ai.full_amount;
+    return {
+      ...scanned, category: ai.category || scanned.category, ...(ai.reference && {detail: ai.reference}), ...(carNo >= 0 && {car: carNo}),
+      ...(due && {due}), ...(amount !== null && amount !== undefined && {amount}),
+      scan: {...scanned.scan, failed: false, ai: true, issuer: ai.issuer || scanned.scan?.issuer, url: ai.payment_url || undefined,
+        discount: ai.discount_amount ? {amount: ai.discount_amount, due: ai.discount_due} : scanned.scan?.discount,
+        full: ai.full_amount ? {amount: ai.full_amount, due: ai.full_due} : scanned.scan?.full},
+    };
+  }
+
   let screen;
   if (!account || page === 'welcome') {
     screen = page === 'signup' ? <StepFlow key="signup" steps={signupSteps} onComplete={signup} onExit={() => go('welcome')} finishLabel="Create account" footnote="Prototype · Your details stay on this device." />
-      : page === 'login' ? <StepFlow key="login" steps={loginSteps} onComplete={login} onExit={() => go('welcome')} finishLabel="Log in" footnote="Prototype · Accounts live on this device." />
+      : page === 'login' ? <StepFlow key="login" steps={loginSteps} onComplete={logIn} onExit={() => go('welcome')} finishLabel="Log in" footnote="Prototype · Accounts live on this device." />
         : <Welcome key="welcome" onSignup={() => go('signup')} onLogin={() => go('login')} />;
   } else if (page === 'setup' && account.cars[carIndex]) {
     screen = <Setup key={`${carIndex}-${setupOnly}`} account={account} carIndex={carIndex} only={setupOnly} onAnswer={answerSetup} onSkip={skipSetup} onUpload={uploadSetupDoc} onExit={exitSetup} />;
   } else if (page === 'review' && notice) {
-    screen = <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} onPay={() => go('checkout')} onBook={draft => openBooking({draft})} />;
+    screen = <ItemEditor key={notice.index ?? 'new'} account={account} item={notice} photo={photo} onBack={() => go(back)} onSave={saveNotice} onDone={complete} onDelete={remove} onPay={() => go('checkout')} onBook={draft => openBooking({draft})} onOpenDoc={openDocs} />;
   } else if (page === 'vehicle') {
     screen = <StepFlow key="vehicle" steps={vehicleSteps} onComplete={addVehicle} onExit={() => go('dashboard')} finishLabel="Add vehicle" />;
   } else {
@@ -413,8 +528,14 @@ export function App() {
         {page === 'book' && booking?.draft && <BookingRequest account={account} draft={booking.draft} onBack={() => go(booking.from)} onSubmit={requestBooking} />}
         {page === 'booking' && viewing && <BookingDetail account={account} booking={viewing} backLabel={booking.from === 'dashboard' ? 'Home' : formatReg(account.cars[viewing.car]?.reg || '')} onBack={() => go(booking.from)} onCancel={cancelBooking} />}
         {page === 'docs' && <Documents key={docFocus || carIndex} account={account} carIndex={carIndex} focus={docFocus} go={go} onAdd={addDocument} onDelete={removeDocument} />}
-        {page === 'scan' && <Scan account={account} go={go} openNotice={openNotice} />}
-        {page === 'account' && <Account key={store.current} account={account} onChange={changes => save(() => changes)} onToast={setToast} logout={logout} onDelete={deleteAccount} />}
+        {page === 'scan' && <Scan account={account} go={go} openNotice={openNotice} improve={improveScan} />}
+        {page === 'account' && <Account key={store.current} account={account} onChange={changes => save(() => changes)} onToast={setToast} logout={logout} onDelete={deleteAccount} go={go} />}
+        {page === 'assistant' && <Assistant account={account} accountId={store.current} onApprove={approve} />}
+        {page === 'inbox' && <Inbox account={account} go={go} openItem={openItem} openBooking={id => openBooking({id})} />}
+        {page === 'plan' && <PlanPage account={account} onBack={() => go('account')} onSave={changes => save(() => changes)} onToast={setToast} openPerk={type => { setPerkType(type); go('perk'); }} />}
+        {page === 'perk' && perkType && <PerkRequest key={perkType} account={account} type={perkType} onBack={() => go('plan')} onToast={setToast}
+          onDone={request => { save(current => ({perks: [...(current.perks || []), request], perkUsage: undefined})); setToast('Request sent. We’ll be in touch.'); go('plan'); }} />}
+        {page === 'feedback' && <Feedback onBack={() => go('account')} onToast={setToast} from={back} />}
         {page === 'checkout' && notice && <Checkout key={notice.index} account={account} item={notice} onBack={() => go('review')} onCard={card => save(() => ({card}))} onPaid={result => payItem(notice.index, result)} onClose={() => go(after())} />}
       </AppFrame>
     );
@@ -455,11 +576,12 @@ function AppFrame({page, back, go, children}) {
   const tabs = [
     // Each tab has its own pill colour; the pill blends from one to the next as it slides.
     {id: 'dashboard', label: 'Home', icon: House, pill: '#ef6b32'},
-    {id: 'scan', label: 'Scan notice', icon: ScanLine, pill: '#69d3fa'},
+    {id: 'scan', label: 'Scan', icon: ScanLine, pill: '#69d3fa'},
+    {id: 'assistant', label: 'Assistant', icon: Bot, pill: '#ffd84d'},
     {id: 'account', label: 'Account', icon: CircleUserRound, pill: '#5cf1a4'},
   ];
-  const section = page === 'review' && (back === 'scan' || back === 'account') ? back : page;
-  const active = section === 'scan' ? 1 : section === 'account' ? 2 : 0;
+  const section = page === 'review' && (back === 'scan' || back === 'account') ? back : ['plan', 'perk', 'feedback'].includes(page) ? 'account' : page;
+  const active = Math.max(0, tabs.findIndex(tab => tab.id === section));
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-paper">
       <main className="flex-1 px-5 pb-10">
@@ -468,11 +590,11 @@ function AppFrame({page, back, go, children}) {
         </div>
       </main>
       <nav aria-label="Main" className="sticky bottom-0 z-40 bg-gradient-to-t from-paper from-60% to-transparent px-4 pt-4 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
-        <div className="f-card-sm relative grid grid-cols-3 rounded-[22px] p-1">
+        <div className="f-card-sm relative grid grid-cols-4 rounded-[22px] p-1">
           {/* One pill that slides under the current tab, changing colour on the way. */}
           <motion.span
             aria-hidden="true"
-            className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/3)] p-1"
+            className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/4)] p-1"
             initial={false}
             animate={{x: `${active * 100}%`}}
             transition={{duration: 0.4, ease: easeBack}}
@@ -505,7 +627,7 @@ function AppFrame({page, back, go, children}) {
   );
 }
 
-function Scan({account, go, openNotice}) {
+function Scan({account, go, openNotice, improve}) {
   const [progress, setProgress] = useState(null);
 
   async function read(image) {
@@ -517,6 +639,8 @@ function Scan({account, go, openNotice}) {
       const {car, found, issuer, discount, full, ...fields} = parseNotice(text, {cars: account.cars});
       scanned = {...fields, ...(car !== null && {car}), source: 'scan', scan: {issuer, discount, full, found}};
       if (!found.length) scanned = {...newNotice, source: 'scan', scan: {failed: true}};
+      setProgress(100);
+      scanned = await improve(text, scanned);
     } catch {
       scanned = {...newNotice, source: 'scan', scan: {failed: true}};
     }

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Censo Fleet · Staff console</title>
+<style>
+:root{color-scheme:light;--ink:#1a1d21;--muted:#5b6470;--line:#e3e6ea;--accent:#ef6b32;--soft:#f6f7f9;--ok:#1f8f55;--bad:#c2372b}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;flex:1}
+nav{display:flex;gap:4px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid var(--line);background:var(--soft)}
+nav button{background:none;border:0;padding:8px 12px;border-radius:8px;font:inherit;cursor:pointer;color:var(--muted)}
+nav button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--line)}
+main{max-width:1100px;margin:0 auto;padding:20px}
+#login{max-width:360px;margin:80px auto;display:grid;gap:12px;padding:20px}
+input,select{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;width:100%}
+button{font:inherit;padding:7px 14px;border-radius:7px;border:0;background:var(--ink);color:#fff;cursor:pointer}
+button:disabled{opacity:.5}
+button.danger{background:var(--bad)}
+header button{background:var(--soft);color:var(--ink)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--muted);font-weight:600}
+td form{display:flex;gap:6px}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin:10px 0}
+.grid label{font-size:13px;color:var(--muted);display:grid;gap:4px}
+.grid label.wide{grid-column:span 2}
+.grid input[type=checkbox]{width:auto}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.muted,.hint{color:var(--muted)}
+.hint{margin-top:0}
+.msg{white-space:pre-wrap;margin:8px 0}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--soft);font-size:12px;font-weight:600;text-transform:capitalize}
+.pill.ok{background:#e3f6ec;color:var(--ok)}.pill.bad{background:#fbe6e3;color:var(--bad)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.tile{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:16px;text-align:left;display:grid;gap:4px}
+.tile b{font-size:28px}
+.tile span{color:var(--muted)}
+.empty{color:var(--muted);padding:40px 0;text-align:center}
+code{background:var(--soft);padding:1px 5px;border-radius:5px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(120px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:9px;transition:transform .25s}
+#toast.show{transform:translateX(-50%)}#toast.bad{background:var(--bad)}
+</style>
+</head>
+<body>
+<form id="login">
+  <h1>Censo Fleet staff console</h1>
+  <label>Admin token <input name="token" type="password" autocomplete="current-password" required></label>
+  <button>Sign in</button>
+  <p class="muted">The token is the server's ADMIN_TOKEN. It's kept in this browser tab only.</p>
+</form>
+<div id="app" hidden>
+  <header><h1>Censo Fleet · Staff console</h1><button id="signout" type="button">Sign out</button></header>
+  <nav>
+    <button data-tab="overview">Overview</button>
+    <button data-tab="payments">Payments</button>
+    <button data-tab="bookings">Bookings</button>
+    <button data-tab="perks">Perk requests</button>
+    <button data-tab="garages">Garages</button>
+    <button data-tab="feedback">Bugs &amp; feedback</button>
+    <button data-tab="users">Customers</button>
+  </nav>
+  <main id="view"></main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/staff/staff.js"></script>
+</body>
+</html>

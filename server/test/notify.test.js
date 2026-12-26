@@ -37,7 +37,7 @@ test('notification preferences are stored', async () => {
   const ctx = await setup();
   const token = await ctx.login();
   const res = await ctx.request('PUT', '/notify/preferences', {token, body: {push: true, sms: true, email: false, call: false, lead: '2 weeks'}});
-  assert.deepEqual(res.body.preferences, {push: true, sms: true, email: false, call: false, lead: 14, emailAddress: null});
+  assert.deepEqual(res.body.preferences, {push: true, sms: true, email: false, call: false, lead: 14, emailAddress: null, whatsapp: false, phone: null});
   assert.equal((await ctx.request('PUT', '/notify/preferences', {token, body: {sms: 'yes'}})).status, 400);
   assert.equal((await ctx.request('GET', '/notify/preferences', {token})).body.preferences.sms, true);
 });

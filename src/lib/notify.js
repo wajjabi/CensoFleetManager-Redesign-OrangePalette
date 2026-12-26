@@ -5,7 +5,7 @@ import {formatReg} from '@/lib/store';
 
 // Notification preferences. Push = on-device local notifications.
 // Text, email and phone call need a server; they're stored on the account and sent to the API when one is configured.
-export const defaultNotify = {push: false, sms: false, email: false, call: false, lead: 7};
+export const defaultNotify = {push: false, sms: false, email: false, call: false, whatsapp: false, lead: 7};
 export const notifyOf = account => ({...defaultNotify, ...account?.notify});
 
 export const leadOptions = [
@@ -74,9 +74,10 @@ async function reschedule(account) {
 // Server channels: send preferences when an API is configured, otherwise they stay on the device.
 export async function savePreferences(account) {
   if (!hasApi || !account) return false;
-  const {push, sms, email, call, lead} = notifyOf(account);
+  const {push, sms, email, call, whatsapp, lead} = notifyOf(account);
+  const contactPhone = account.phone || account.contactPhone || '';
   try {
-    await api('PUT', '/notify/preferences', {push, sms, email, call, lead, ...(account.email ? {emailAddress: account.email} : {})});
+    await api('PUT', '/notify/preferences', {push, sms, email, call, whatsapp, lead, phone: contactPhone, ...(account.email ? {emailAddress: account.email} : {})});
     return true;
   } catch {
     return false;
