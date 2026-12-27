@@ -23,7 +23,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const STAFF_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'staff');
-const staffFiles = {html: fs.readFileSync(path.join(STAFF_DIR, 'index.html'), 'utf8'), js: fs.readFileSync(path.join(STAFF_DIR, 'staff.js'), 'utf8')};
+const staffFiles = {html: fs.readFileSync(path.join(STAFF_DIR, 'index.html'), 'utf8'), js: fs.readFileSync(path.join(STAFF_DIR, 'staff.js'), 'utf8'), icon: fs.readFileSync(path.join(STAFF_DIR, 'favicon.png'))};
 
 export function createApp({db, config, services, log = console}) {
   const deps = {db, config, services, log};
@@ -71,11 +71,15 @@ export function createApp({db, config, services, log = console}) {
 
   // Staff console. The page is public; every action it takes needs the ADMIN_TOKEN.
   const staffHeaders = {
-    'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
   };
   app.get('/staff', c => c.body(staffFiles.html, 200, {...staffHeaders, 'content-type': 'text/html; charset=utf-8'}));
   app.get('/staff/staff.js', c => c.body(staffFiles.js, 200, {...staffHeaders, 'content-type': 'text/javascript; charset=utf-8'}));
+  // The Censo icon, so browsers don't show a cached icon from another site on the same address.
+  const icon = c => c.body(staffFiles.icon, 200, {'content-type': 'image/png', 'cache-control': 'public, max-age=86400'});
+  app.get('/staff/favicon.png', icon);
+  app.get('/favicon.ico', icon);
 
   const user = requireUser(deps);
   for (const p of ['/sync', '/sync/*', '/payments', '/payments/*', '/bookings', '/bookings/*', '/notify/*', '/account', '/vehicles/*',
